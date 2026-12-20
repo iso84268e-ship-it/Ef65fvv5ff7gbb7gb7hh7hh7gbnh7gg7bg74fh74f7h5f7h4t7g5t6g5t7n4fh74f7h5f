@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="sakina_light" data-theme-mode="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>القارئ فريد حسين</title>
+    <meta name="description" content="تطبيق تلاوات قرآنية للقارئ فريد حسين برواية حفص عن عاصم، مع المصحف الكامل، التزامن الصوتي الدقيق، مواقيت الصلاة، وحصن المسلم." />
+    <meta property="og:title" content="القارئ فريد حسين" />
+    <meta property="og:description" content="تطبيق تلاوات قرآنية للقارئ فريد حسين برواية حفص عن عاصم، مع المصحف الكامل، التزامن الصوتي الدقيق، مواقيت الصلاة، وحصن المسلم." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="app-icon-512.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#F8F5EE" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="فريد حسين" />
+    <link rel="icon" type="image/png" sizes="192x192" href="pwa-192x192.png" />
+    <link rel="icon" href="favicon.ico" sizes="48x48" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('fareed_app_settings_v2');
+          var theme = null;
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            theme = parsed && parsed.theme;
+          } else {
+            theme = localStorage.getItem('fareed_theme');
+          }
+          var resolved = 'sakina_light';
+          if (theme === 'mihrab_night' || theme === 'dark' || theme === 'sakina_dark') {
+            resolved = 'sakina_dark';
+          } else if (theme === 'sakina_oled' || theme === 'oled') {
+            resolved = 'sakina_oled';
+          } else if (theme === 'sakina_sunset' || theme === 'sunset') {
+            resolved = 'sakina_sunset';
+          } else if (theme === 'emerald_garden' || theme === 'emerald') {
+            resolved = 'emerald_garden';
+          } else if (theme === 'system' || theme === 'living_horizon') {
+            var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+            resolved = sysDark ? 'sakina_dark' : 'sakina_light';
+          }
+          var isDark = resolved === 'sakina_dark' || resolved === 'sakina_oled' || resolved === 'sakina_sunset';
+          var canvasColor = resolved === 'sakina_oled' ? '#000000' : resolved === 'sakina_dark' ? '#111412' : resolved === 'sakina_sunset' ? '#1A1215' : resolved === 'emerald_garden' ? '#F3F6F1' : '#F8F5EE';
+          var root = document.documentElement;
+          root.setAttribute('data-theme', resolved);
+          root.setAttribute('data-theme-mode', isDark ? 'dark' : 'light');
+          root.style.backgroundColor = canvasColor;
+          root.style.colorScheme = isDark ? 'dark' : 'light';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) {
+            meta.setAttribute('content', canvasColor);
+          }
+          var apple = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+          if (apple) {
+            apple.setAttribute('content', isDark ? 'black-translucent' : 'default');
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <script type="module" crossorigin src="/Ef65fvv5ff7gbb7gb7hh7hh7gbnh7gg7bg74fh74f7h5f7h4t7g5t6g5t7n4fh74f7h5f/assets/index-B8ka7Qvq.js"></script>
+    <link rel="modulepreload" crossorigin href="/Ef65fvv5ff7gbb7gb7hh7hh7gbnh7gg7bg74fh74f7h5f7h4t7g5t6g5t7n4fh74f7h5f/assets/rolldown-runtime-BLXQ4ufn.js">
+    <link rel="modulepreload" crossorigin href="/Ef65fvv5ff7gbb7gb7hh7hh7gbnh7gg7bg74fh74f7h5f7h4t7g5t6g5t7n4fh74f7h5f/assets/vendor-firebase-BV3UxbZl.js">
+    <link rel="modulepreload" crossorigin href="/Ef65fvv5ff7gbb7gb7hh7hh7gbnh7gg7bg74fh74f7h5f7h4t7g5t6g5t7n4fh74f7h5f/assets/vendor-react-CtVeN1v3.js">
+    <link rel="modulepreload" crossorigin href="/Ef65fvv5ff7gbb7gb7hh7hh7gbnh7gg7bg74fh74f7h5f7h4t7g5t6g5t7n4fh74f7h5f/assets/dist-jMc1Tukw.js">
+    <link rel="modulepreload" crossorigin href="/Ef65fvv5ff7gbb7gb7hh7hh7gbnh7gg7bg74fh74f7h5f7h4t7g5t6g5t7n4fh74f7h5f/assets/preload-helper-Bl3hTYE-.js">
+    <link rel="modulepreload" crossorigin href="/Ef65fvv5ff7gbb7gb7hh7hh7gbnh7gg7bg74fh74f7h5f7h4t7g5t6g5t7n4fh74f7h5f/assets/definitions-Prio7EsU.js">
+    <link rel="modulepreload" crossorigin href="/Ef65fvv5ff7gbb7gb7hh7hh7gbnh7gg7bg74fh74f7h5f7h4t7g5t6g5t7n4fh74f7h5f/assets/mediaUpload-B0KdzvXv.js">
+    <link rel="modulepreload" crossorigin href="/Ef65fvv5ff7gbb7gb7hh7hh7gbnh7gg7bg74fh74f7h5f7h4t7g5t6g5t7n4fh74f7h5f/assets/firebase-Bg4RR84A.js">
+    <link rel="stylesheet" crossorigin href="/Ef65fvv5ff7gbb7gb7hh7hh7gbnh7gg7bg74fh74f7h5f7h4t7g5t6g5t7n4fh74f7h5f/assets/index-BYVVncpg.css">
+  <link rel="manifest" href="/Ef65fvv5ff7gbb7gb7hh7hh7gbnh7gg7bg74fh74f7h5f7h4t7g5t6g5t7n4fh74f7h5f/manifest.webmanifest"></head>
+  <body class="antialiased">
+    <div id="root"></div>
+  </body>
+</html>
