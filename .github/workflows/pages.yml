@@ -1,0 +1,40 @@
+name: Deploy Web App to GitHub Pages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+      - name: Build Web App for GitHub Pages (with 404.html & PWA)
+        env:
+          VITE_BASE_PATH: /${{ github.event.repository.name }}/
+        run: npm run build
+      - name: Publish to gh-pages branch
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+      - name: Build portable root archive separately
+        run: npx vite build --outDir dist-portable
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: dist-portable
+          if-no-files-found: error

@@ -1,0 +1,273 @@
+{
+  "totalCaptured": 66,
+  "uniqueMd5Count": 66,
+  "allHashesUnique": true,
+  "overflows": [],
+  "consoleErrors": [],
+  "hashes": [
+    {
+      "file": "docs/QA/v3/splash-390x844-light.png",
+      "md5": "038c31f5f94b4c0e0768cd00ded9ea3a"
+    },
+    {
+      "file": "docs/QA/v3/splash-390x844-dark.png",
+      "md5": "f85543bd5598ee3ace1a76386337174e"
+    },
+    {
+      "file": "docs/QA/v3/home-360x640-light.png",
+      "md5": "5957b774aeb95a36fddc75bd1e5ebeb3"
+    },
+    {
+      "file": "docs/QA/v3/now-360x640-light.png",
+      "md5": "5ee2504ac796206f69cdb8c92492deae"
+    },
+    {
+      "file": "docs/QA/v3/read-360x640-light.png",
+      "md5": "cfe2fc7302b5ea512e6023500cbcd7b0"
+    },
+    {
+      "file": "docs/QA/v3/quran-360x640-light.png",
+      "md5": "418348bf7937a143acbeb58b5197fdd2"
+    },
+    {
+      "file": "docs/QA/v3/prayer-360x640-light.png",
+      "md5": "fcb23c2d2a3167c00664a2d45a07bcbb"
+    },
+    {
+      "file": "docs/QA/v3/azkar-360x640-light.png",
+      "md5": "4e3d190fafc4c4e186bedd1003608d68"
+    },
+    {
+      "file": "docs/QA/v3/more-360x640-light.png",
+      "md5": "46f12e0b8c02ffabb16b907b0e0a2933"
+    },
+    {
+      "file": "docs/QA/v3/settings-360x640-light.png",
+      "md5": "0893634dfcb12e6c1b9c191c7603a739"
+    },
+    {
+      "file": "docs/QA/v3/home-390x844-light.png",
+      "md5": "46e80bd31e237c24d6f39b81b9ab4bf6"
+    },
+    {
+      "file": "docs/QA/v3/now-390x844-light.png",
+      "md5": "132d18288a5132e1523bdea648a2d094"
+    },
+    {
+      "file": "docs/QA/v3/read-390x844-light.png",
+      "md5": "342fa129bc7ea509214bb9c2818da8ce"
+    },
+    {
+      "file": "docs/QA/v3/quran-390x844-light.png",
+      "md5": "eff37d7573f9be73d88d20f0f880f397"
+    },
+    {
+      "file": "docs/QA/v3/prayer-390x844-light.png",
+      "md5": "55362ef94542d22c9bb2278f92dbb47a"
+    },
+    {
+      "file": "docs/QA/v3/azkar-390x844-light.png",
+      "md5": "0b903e3f530905020671d3a627708f52"
+    },
+    {
+      "file": "docs/QA/v3/more-390x844-light.png",
+      "md5": "965be52c8a04617833989fbb2261edc8"
+    },
+    {
+      "file": "docs/QA/v3/settings-390x844-light.png",
+      "md5": "2a263139783a3867561fd048be095078"
+    },
+    {
+      "file": "docs/QA/v3/home-768x1024-light.png",
+      "md5": "f675490876abb9931b857bca377d393d"
+    },
+    {
+      "file": "docs/QA/v3/now-768x1024-light.png",
+      "md5": "c65a19416ea2b98b27cba51aeec68501"
+    },
+    {
+      "file": "docs/QA/v3/read-768x1024-light.png",
+      "md5": "01cebb55288eaa5cbf6d9bc8a9c37ea5"
+    },
+    {
+      "file": "docs/QA/v3/quran-768x1024-light.png",
+      "md5": "1b734eb74063f338e0eb407f7af73524"
+    },
+    {
+      "file": "docs/QA/v3/prayer-768x1024-light.png",
+      "md5": "d47be9cb1887158b750ee9296252ee9c"
+    },
+    {
+      "file": "docs/QA/v3/azkar-768x1024-light.png",
+      "md5": "57109f2887b9c8dc6656bea9bdf43f01"
+    },
+    {
+      "file": "docs/QA/v3/more-768x1024-light.png",
+      "md5": "3beb90fd294422913cc83fd207e249e2"
+    },
+    {
+      "file": "docs/QA/v3/settings-768x1024-light.png",
+      "md5": "a2968965b0cdc1abcf8d8006c64d23fd"
+    },
+    {
+      "file": "docs/QA/v3/home-1440x900-light.png",
+      "md5": "641f39de12f9be3851c128a62dcb1a8c"
+    },
+    {
+      "file": "docs/QA/v3/now-1440x900-light.png",
+      "md5": "811b5995371478031efa9f6526eb1d02"
+    },
+    {
+      "file": "docs/QA/v3/read-1440x900-light.png",
+      "md5": "fd1f52be471eebbb0f695bee6a33b18d"
+    },
+    {
+      "file": "docs/QA/v3/quran-1440x900-light.png",
+      "md5": "fd3667606857ad8bd5745eb3cf934f16"
+    },
+    {
+      "file": "docs/QA/v3/prayer-1440x900-light.png",
+      "md5": "a81b7483d468d96953276bd1550cd105"
+    },
+    {
+      "file": "docs/QA/v3/azkar-1440x900-light.png",
+      "md5": "25396bb15ad4afde388577ec6eb1bc3e"
+    },
+    {
+      "file": "docs/QA/v3/more-1440x900-light.png",
+      "md5": "265a1993a5eda7830f2a91ec5542a85b"
+    },
+    {
+      "file": "docs/QA/v3/settings-1440x900-light.png",
+      "md5": "90a7985cb3b56be1ae6f789022b6378a"
+    },
+    {
+      "file": "docs/QA/v3/home-360x640-dark.png",
+      "md5": "fe54485a328e78353cd79cc6ea596e07"
+    },
+    {
+      "file": "docs/QA/v3/now-360x640-dark.png",
+      "md5": "2a6239e95ff9f172f41f5b6bc7d23428"
+    },
+    {
+      "file": "docs/QA/v3/read-360x640-dark.png",
+      "md5": "ec6d091f11b0772baab9a3cc0817d186"
+    },
+    {
+      "file": "docs/QA/v3/quran-360x640-dark.png",
+      "md5": "525f9642ff7bfa444bd39f252dcae40a"
+    },
+    {
+      "file": "docs/QA/v3/prayer-360x640-dark.png",
+      "md5": "6f74f6f1578866cfddebf21379ada56b"
+    },
+    {
+      "file": "docs/QA/v3/azkar-360x640-dark.png",
+      "md5": "2940d368fa71b19d3393d33713900770"
+    },
+    {
+      "file": "docs/QA/v3/more-360x640-dark.png",
+      "md5": "138671ffba5a8746ac5d86e9c342daf3"
+    },
+    {
+      "file": "docs/QA/v3/settings-360x640-dark.png",
+      "md5": "1ceb3d65e344a46340b8e02ef6978130"
+    },
+    {
+      "file": "docs/QA/v3/home-390x844-dark.png",
+      "md5": "3268379342eb764ba71e14a12aa1d6a9"
+    },
+    {
+      "file": "docs/QA/v3/now-390x844-dark.png",
+      "md5": "630fdc2f042e59c5070ba12ff8621065"
+    },
+    {
+      "file": "docs/QA/v3/read-390x844-dark.png",
+      "md5": "81cc02b8c5bcd3cce341ec023c1dffde"
+    },
+    {
+      "file": "docs/QA/v3/quran-390x844-dark.png",
+      "md5": "3118819816cb13b2a5842b9f6d95b643"
+    },
+    {
+      "file": "docs/QA/v3/prayer-390x844-dark.png",
+      "md5": "9709dd9db87b5a8c37fba71e9698deef"
+    },
+    {
+      "file": "docs/QA/v3/azkar-390x844-dark.png",
+      "md5": "8e6e5d7a0b61ad31c4f8cf6210bd3f31"
+    },
+    {
+      "file": "docs/QA/v3/more-390x844-dark.png",
+      "md5": "e0e8eec7865eb0060ee0178203a3e86d"
+    },
+    {
+      "file": "docs/QA/v3/settings-390x844-dark.png",
+      "md5": "f2d7a9bd030e17af35490a3efb8f6571"
+    },
+    {
+      "file": "docs/QA/v3/home-768x1024-dark.png",
+      "md5": "6f43d73947fa2ce8d5696707ddfcf679"
+    },
+    {
+      "file": "docs/QA/v3/now-768x1024-dark.png",
+      "md5": "e61166a5db00675a8c71f7a14c30ed22"
+    },
+    {
+      "file": "docs/QA/v3/read-768x1024-dark.png",
+      "md5": "df78dc9f88f4af6212b97039ee81cd83"
+    },
+    {
+      "file": "docs/QA/v3/quran-768x1024-dark.png",
+      "md5": "d534cc55d61dcb75b45426ea5ef2dab7"
+    },
+    {
+      "file": "docs/QA/v3/prayer-768x1024-dark.png",
+      "md5": "cc0ca19a5f6e67e68b5ab5b4bdae4771"
+    },
+    {
+      "file": "docs/QA/v3/azkar-768x1024-dark.png",
+      "md5": "49496b37f8649773f699135848c543c6"
+    },
+    {
+      "file": "docs/QA/v3/more-768x1024-dark.png",
+      "md5": "a56207b84b3911bfb99c044f68dc8541"
+    },
+    {
+      "file": "docs/QA/v3/settings-768x1024-dark.png",
+      "md5": "d49b60fd9cf206b16a78d83ce412e67e"
+    },
+    {
+      "file": "docs/QA/v3/home-1440x900-dark.png",
+      "md5": "e87554ab88e66d76ccf3ac5bc71bef5f"
+    },
+    {
+      "file": "docs/QA/v3/now-1440x900-dark.png",
+      "md5": "71e04a63735188e1dc2c946f80ab7976"
+    },
+    {
+      "file": "docs/QA/v3/read-1440x900-dark.png",
+      "md5": "20a7150fcb5e66318039c1e0b89c27bf"
+    },
+    {
+      "file": "docs/QA/v3/quran-1440x900-dark.png",
+      "md5": "4cacaab84302c1dd035435e1f03a4e27"
+    },
+    {
+      "file": "docs/QA/v3/prayer-1440x900-dark.png",
+      "md5": "9d96f67ab494691c7d88cf2256114177"
+    },
+    {
+      "file": "docs/QA/v3/azkar-1440x900-dark.png",
+      "md5": "a353ce954cf9563b8031dee2f3aa4c4e"
+    },
+    {
+      "file": "docs/QA/v3/more-1440x900-dark.png",
+      "md5": "0592de15d087cd29fcf6b5045b3f4b21"
+    },
+    {
+      "file": "docs/QA/v3/settings-1440x900-dark.png",
+      "md5": "fe48082ff7ce0d69c5aa7fd093ddab7c"
+    }
+  ]
+}

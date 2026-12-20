@@ -1,11 +1,25 @@
-<div align="center">
+# القارئ فريد حسين — تطبيق التلاوات القرآنية والمصحف الشريف
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+> **بقلم إسلام رمضان** · © ٢٠٢٦ — جميع الحقوق محفوظة
 
-  <h1>Built with AI Studio</h2>
+تطبيق تلاوات قرآنية متكامل لتلاوات **القارئ فريد حسين** برواية حفص عن عاصم، مبني بهوية التصميم الهادئة **«سكينة» (Sakina)** ليعمل كتطبيق ويب تقدمي (PWA) وعلى Android وiOS وWindows وmacOS.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## المزايا الرئيسية
+- **المصحف الشريف كاملًا (١١٤ سورة / ٦٢٣٦ آية):** نص عثماني مدقّق ومضمّن محليًا مقسمًا على ١١٤ ملفًا مع فهرس بحث فوري يعمل في Web Worker، وأوضاع القراءة (متصل، صفحات، آية بآية)، وعلامات متعددة وسجل استماع.
+- **تزامن صوتي صادق ومزدوج (كلمة + آية):** محرك `AudioEngine` و`SyncEngine` خارج دورة React عبر `requestAnimationFrame` وبحث ثنائي `O(log n)` على مقاطع `RecitationTiming` (`v2`/`v3`) مع معايرة السماعات (`-500ms` إلى `+500ms`) وتكرار الحفظ أ–ب.
+- **الاستوديو والديوان (`/studio`, `/studio/sync/:id`, `/owner`):** خريطة تغطية ١١٤ سورة، معالج رفع ٤ خطوات بقياس مدة حقيقي وWebCrypto SHA-256، استبدال وحذف آمنان مع طابور `orphans`، واستوديو تزامن يدعم المسافة وأودية الصمت وJSON/VTT وخدمة Python CTC (`tools/aligner`).
+- **٦ أوضاع مظهر «سكينة» متباينة WCAG AA:** النظام، فاتح، داكن، ليلي OLED، غروب، وروضة زمردية.
+- **المواقيت والأذكار والمسبحة:** مواقيت الصلاة بقاعدة ٥٠٠٠ مدينة وتقويم أم القرى وبوصلة القبلة ومخطط تنبيهات ٧ أيام، مع أذكار حصن المسلم والمسبحة ومؤقت النوم.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## التشغيل المحلي
+```bash
+npm install
+npm run verify:quran
+npm run lint
+npm run lint:design
+npm run check:contrast
+npm test
+npm run dev
+```
 
-</div>
+اقرأ أيضًا: [دليل البناء والنشر](docs/RELEASING.md) · [دليل التزامن](docs/SYNC.md) · [دليل الإشعارات](docs/NOTIFICATIONS.md) · [دليل الاستوديو](docs/STUDIO.md) · [سياسة الخصوصية](PRIVACY.md) · [شروط الاستخدام](TERMS.md).

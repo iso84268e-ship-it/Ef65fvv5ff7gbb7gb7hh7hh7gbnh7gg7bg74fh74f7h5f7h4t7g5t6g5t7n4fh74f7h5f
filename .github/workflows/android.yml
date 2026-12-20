@@ -1,0 +1,177 @@
+name: Android Build (APK & AAB)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+      - name: Update app icon from latest reciter portrait (optional)
+        env:
+          RECITER_ICON_URL: ${{ vars.RECITER_ICON_URL || secrets.RECITER_ICON_URL }}
+        run: |
+          if [ -n "$RECITER_ICON_URL" ]; then
+            sudo apt-get update && sudo apt-get install -y imagemagick
+            curl -fsSL "$RECITER_ICON_URL" -o /tmp/reciter-latest-icon
+            node scripts/generate-assets.mjs --portrait /tmp/reciter-latest-icon
+          fi
+      - name: Build web assets
+        run: npm run build
+      - name: Accept Android SDK licenses & install Android SDK 35/36/37
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            set +o pipefail
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platforms;android-35" "build-tools;35.0.0" || true
+            "$SDKMANAGER" "platforms;android-37" "build-tools;37.0.0" || "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0" || true
+          fi
+      - name: Prepare Capacitor Android project (monotonic versionCode & locked appId)
+        env:
+          CI: 'true'
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          npm install --no-save --legacy-peer-deps @capacitor/cli@^9.2.0 @capacitor/android@^9.2.0 @capacitor/assets@^4.0.0
+          rm -rf android
+          npx cap add android
+          if [ -n "$GOOGLE_SERVICES_JSON" ] || [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            node -e '
+              const fs = require("node:fs");
+              const rawJsonSecret = (process.env.GOOGLE_SERVICES_JSON || "").trim();
+              const rawB64Secret = (process.env.GOOGLE_SERVICES_JSON_BASE64 || "").trim();
+              const rawInput = rawJsonSecret || rawB64Secret;
+              const mode = rawJsonSecret ? "GOOGLE_SERVICES_JSON" : "GOOGLE_SERVICES_JSON_BASE64";
+              let text = rawInput;
+              if (!text.startsWith("{")) {
+                let clean = text
+                  .replace(/^\uFEFF/, "")
+                  .replace(/^["'\'']|["'\'']$/g, "")
+                  .replace(/[\s\r\n]+/g, "")
+                  .replace(/-/g, "+")
+                  .replace(/_/g, "/");
+                console.log(`${mode}: clean base64 length=${clean.length}`);
+                const mod = clean.length % 4;
+                if (mod === 2) clean += "==";
+                else if (mod === 3) clean += "=";
+                else if (mod === 1) {
+                  console.error(`::error::${mode} length (${clean.length}) mod 4 === 1 (truncated or corrupted secret). Expected 1368 chars for standard google-services.json.`);
+                  process.exit(1);
+                }
+                text = Buffer.from(clean, "base64").toString("utf8");
+              }
+              text = text.replace(/^\uFEFF/, "").trim();
+              let parsed;
+              try {
+                parsed = JSON.parse(text);
+              } catch (err) {
+                const tail = text.slice(-40).replace(/AIza[0-9A-Za-z_-]+/g, "[REDACTED]");
+                console.error(`::error::Decoded android/app/google-services.json from ${mode} is invalid JSON (${err.message}). Bytes=${Buffer.byteLength(text, "utf8")}, EndsWithBrace=${text.endsWith("}")}, Tail=${JSON.stringify(tail)}. Paste the full 1026-byte JSON into GOOGLE_SERVICES_JSON or the full 1368-char Base64 into GOOGLE_SERVICES_JSON_BASE64.`);
+                process.exit(1);
+              }
+              const clients = Array.isArray(parsed.client) ? parsed.client : [];
+              const hasApp = clients.some(
+                (c) => c?.client_info?.android_client_info?.package_name === "com.islamramadan.fareedhussein"
+              );
+              if (!hasApp) {
+                console.error("::error::google-services.json does not contain package_name com.islamramadan.fareedhussein.");
+                process.exit(1);
+              }
+              const hasAndroidOAuth = clients.some(
+                (c) => Array.isArray(c?.oauth_client) && c.oauth_client.some((o) => o?.client_type === 1)
+              );
+              if (!hasAndroidOAuth) {
+                console.warn("::warning::google-services.json has no Android OAuth client (client_type 1). Add SHA-1 & SHA-256 fingerprints in Firebase Console for native Google Sign-In.");
+              }
+              fs.writeFileSync("android/app/google-services.json", JSON.stringify(parsed, null, 2) + "\n", "utf8");
+              console.log(`Validated android/app/google-services.json from ${mode} (bytes=${Buffer.byteLength(text, "utf8")}, project=${parsed?.project_info?.project_id || "unknown"}, clients=${clients.length}, androidOAuth=${hasAndroidOAuth})`);
+            '
+          fi
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            node -e '
+              const fs = require("node:fs");
+              let clean = (process.env.KEYSTORE_BASE64 || "").replace(/^\uFEFF/, "").replace(/[\s\r\n]+/g, "");
+              fs.writeFileSync("android/app/release.keystore", Buffer.from(clean, "base64"));
+            '
+          fi
+          node scripts/configure-android-release.mjs
+          npx capacitor-assets generate --android --assetPath resources --androidProject android
+          npx cap sync android
+          chmod +x android/gradlew
+      - name: Build Signed Release APK & AAB (in-place updatable) or Debug fallback
+        working-directory: android
+        env:
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx3072m
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASS" ]; then
+            ./gradlew assembleRelease bundleRelease --no-daemon
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secrets are not configured. Debug APK builds use a random runner keystore per run, which blocks installing future APKs over older ones without uninstalling."
+            ./gradlew assembleDebug --no-daemon
+          fi
+      - name: Collect Single APK Installer (and optional Play Store AAB / OTA Pack separately)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p artifacts/apk artifacts/aab artifacts/ota
+          SIGNED_STATUS="debug"
+          if ls android/app/build/outputs/apk/release/*.apk >/dev/null 2>&1; then
+            cp "$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)" artifacts/apk/FareedHusseinQuran.apk
+            SIGNED_STATUS="release"
+          elif ls android/app/build/outputs/apk/debug/*.apk >/dev/null 2>&1; then
+            cp "$(ls android/app/build/outputs/apk/debug/*.apk | head -n 1)" artifacts/apk/FareedHusseinQuran.apk
+          fi
+          if ls android/app/build/outputs/bundle/release/*.aab >/dev/null 2>&1; then
+            cp "$(ls android/app/build/outputs/bundle/release/*.aab | head -n 1)" artifacts/aab/FareedHusseinQuran.aab
+          fi
+          node scripts/build-update-pack.mjs --out artifacts/ota
+          {
+            echo "### Android Build Summary"
+            if [ "$SIGNED_STATUS" = "release" ]; then
+              echo "- **In-place updates:** Enabled (signed with persistent project keystore)"
+            else
+              echo "- **In-place updates:** WARNING — Debug keystore used. If an older APK signed with a different key is already installed, uninstall it once before installing, or configure ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD secrets."
+            fi
+            echo "- **APK Download:** Contains only \`FareedHusseinQuran.apk\`"
+            ls -lh artifacts/apk/ | tail -n +2 | sed 's/^/  - /'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: artifacts/apk/FareedHusseinQuran.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('artifacts/aab/*.aab') != ''
+        with:
+          name: android-aab-store
+          path: artifacts/aab/FareedHusseinQuran.aab
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-ota-pack
+          path: artifacts/ota/*
+          if-no-files-found: warn

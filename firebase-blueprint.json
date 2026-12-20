@@ -1,0 +1,273 @@
+{
+  "entities": {
+    "RoleBinding": {
+      "title": "RoleBinding",
+      "description": "Server-managed privileged role assignment",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "role": { "type": "string", "enum": ["owner", "reader", "listener"] },
+        "grantedAt": { "type": "number" },
+        "updatedAt": { "type": "number" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["uid", "role"]
+    },
+    "User": {
+      "title": "User",
+      "description": "User profile and listener preferences",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "role": { "type": "string", "enum": ["owner", "reader", "listener"] },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["uid", "role"]
+    },
+    "Recitation": {
+      "title": "Recitation",
+      "description": "Quranic recitation audio record with verified duration and waveform peaks",
+      "type": "object",
+      "properties": {
+        "surahNumber": { "type": "number" },
+        "surahName": { "type": "string" },
+        "rewaya": { "type": "string" },
+        "audioUrl": { "type": "string" },
+        "storagePath": { "type": "string" },
+        "format": { "type": "string" },
+        "sha256": { "type": "string" },
+        "duration": { "type": "number" },
+        "durationMs": { "type": "number" },
+        "waveformPeaks": { "type": "array", "items": { "type": "number" } },
+        "status": { "type": "string", "enum": ["draft", "needs_review", "published"] },
+        "quranVersion": { "type": "string" },
+        "listenCount": { "type": "number" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["surahNumber", "surahName", "rewaya", "audioUrl", "duration"]
+    },
+    "RecitationTiming": {
+      "title": "RecitationTiming",
+      "description": "Versioned dual-level (ayah + word) playback-ordered timing data",
+      "type": "object",
+      "properties": {
+        "version": { "type": "number" },
+        "recitationId": { "type": "string" },
+        "surahNumber": { "type": "number" },
+        "quranVersion": { "type": "string" },
+        "timingMode": { "type": "string", "enum": ["word", "verse", "none"] },
+        "source": { "type": "string" },
+        "confidenceAvg": { "type": "number" },
+        "segments": { "type": "array" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["version", "recitationId", "surahNumber", "segments"]
+    },
+    "AppMakerConfig": {
+      "title": "AppMakerConfig",
+      "description": "Maker identity and communication channels managed in Diwan",
+      "type": "object",
+      "properties": {
+        "makerTitle": { "type": "string" },
+        "makerName": { "type": "string" },
+        "copyrightText": { "type": "string" },
+        "introCreditSubtext": { "type": "string" },
+        "channels": { "type": "array" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["makerTitle", "makerName"]
+    },
+    "ReciterProfile": {
+      "title": "ReciterProfile",
+      "description": "Public profile and social channels for Sheikh Fareed Hussein",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "bio": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "socialLinks": { "type": "object" }
+      }
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable admin audit trail",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "action": { "type": "string" },
+        "target": { "type": "string" },
+        "summary": { "type": "string" },
+        "timestamp": { "type": "number" }
+      },
+      "required": ["actorUid", "action", "timestamp"]
+    },
+    "OrphanAsset": {
+      "title": "OrphanAsset",
+      "description": "Storage paths queued for cleanup after audio replacement or deletion",
+      "type": "object",
+      "properties": {
+        "storagePath": { "type": "string" },
+        "recitationId": { "type": "string" },
+        "surahNumber": { "type": "number" },
+        "reason": { "type": "string", "enum": ["replaced", "deleted"] },
+        "actorUid": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["storagePath"]
+    },
+    "AlignmentJob": {
+      "title": "AlignmentJob",
+      "description": "Forced-alignment job status tracking record",
+      "type": "object",
+      "properties": {
+        "recitationId": { "type": "string" },
+        "surahNumber": { "type": "number" },
+        "status": { "type": "string" },
+        "message": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["recitationId"]
+    },
+    "UserCloudData": {
+      "title": "UserCloudData",
+      "description": "Per-user synced preferences, bookmarks, and listening history",
+      "type": "object",
+      "properties": {
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["updatedAt"]
+    },
+    "AdhanVoice": {
+      "title": "AdhanVoice",
+      "description": "Curated and owner-uploaded Adhan muezzin audio tracks",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "muezzin": { "type": "string" },
+        "location": { "type": "string" },
+        "category": { "type": "string", "enum": ["haramain", "egypt", "aqsa", "gulf", "maghreb", "custom"] },
+        "audioUrl": { "type": "string" },
+        "storagePath": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "isDefault": { "type": "boolean" },
+        "isBuiltIn": { "type": "boolean" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["name", "audioUrl"]
+    },
+    "TasbeehPhrase": {
+      "title": "TasbeehPhrase",
+      "description": "Custom Tasbeeh phrases added by Owner or Reader",
+      "type": "object",
+      "properties": {
+        "text": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "fadl": { "type": "string", "maxLength": 400 },
+        "defaultTarget": { "type": "number" },
+        "category": { "type": "string", "enum": ["tasbeeh", "istighfar", "salawat", "tahlil", "custom"] },
+        "order": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["text", "defaultTarget", "enabled"]
+    },
+    "CustomDhikr": {
+      "title": "CustomDhikr",
+      "description": "Custom Azkar items added by Owner or Reader into Hisn al-Muslim categories",
+      "type": "object",
+      "properties": {
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "fadl": { "type": "string", "maxLength": 600 },
+        "source": { "type": "string", "maxLength": 200 },
+        "grade": { "type": "string", "maxLength": 80 },
+        "count": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["categoryId", "title", "text", "count", "enabled"]
+    },
+    "Reel": {
+      "title": "Reel",
+      "description": "Vertical spiritual/recitation video clip in Mishkah with immutable counters on metadata edit",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "caption": { "type": "string", "maxLength": 1500 },
+        "category": { "type": "string", "enum": ["recitation", "dua", "reflection", "tajweed", "adhan", "other"] },
+        "surahNumber": { "type": "number" },
+        "ayahRange": { "type": "string", "maxLength": 40 },
+        "videoUrl": { "type": "string", "maxLength": 2048 },
+        "videoStoragePath": { "type": "string", "maxLength": 512 },
+        "thumbnailUrl": { "type": "string", "maxLength": 2048 },
+        "thumbnailStoragePath": { "type": "string", "maxLength": 512 },
+        "durationSec": { "type": "number" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "viewCount": { "type": "number" },
+        "likeCount": { "type": "number" },
+        "saveCount": { "type": "number" },
+        "commentCount": { "type": "number" },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "authorRole": { "type": "string", "enum": ["owner", "reader"] },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["title", "category", "videoUrl", "status", "viewCount", "likeCount", "saveCount", "commentCount", "authorUid", "createdAt", "updatedAt"]
+    },
+    "ReelComment": {
+      "title": "ReelComment",
+      "description": "Listener comment on a Mishkah reel",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "authorPhotoURL": { "type": "string", "maxLength": 1024 },
+        "authorRole": { "type": "string", "enum": ["owner", "reader", "listener"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["authorUid", "authorName", "text", "createdAt"]
+    },
+    "ReelInteraction": {
+      "title": "ReelInteraction",
+      "description": "Per-user like or save marker for a Mishkah reel",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["userId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/roles/{userId}": { "schema": "RoleBinding", "description": "Protected role grants" },
+    "/users/{userId}": { "schema": "User", "description": "User profiles" },
+    "/users/{userId}/data/{docId}": { "schema": "UserCloudData", "description": "Synced prefs, bookmarks, and history" },
+    "/recitations/{recitationId}": { "schema": "Recitation", "description": "Quran recitations" },
+    "/recitations/{recitationId}/timings/{versionId}": { "schema": "RecitationTiming", "description": "Versioned sync timings" },
+    "/settings/{settingId}": { "schema": "ReciterProfile", "description": "Reciter public profile" },
+    "/appConfig/{configId}": { "schema": "AppMakerConfig", "description": "Dynamic maker identity & channels" },
+    "/orphans/{orphanId}": { "schema": "OrphanAsset", "description": "Orphaned Storage cleanup queue" },
+    "/alignmentJobs/{jobId}": { "schema": "AlignmentJob", "description": "Forced-alignment status logs" },
+    "/notifications/{notifId}": { "schema": "object", "description": "Follower notifications" },
+    "/auditLogs/{logId}": { "schema": "AuditLog", "description": "Admin audit trail" },
+    "/adhanVoices/{voiceId}": { "schema": "AdhanVoice", "description": "Curated and owner-uploaded Adhan voices" },
+    "/tasbeehPhrases/{phraseId}": { "schema": "TasbeehPhrase", "description": "Custom Tasbeeh phrases managed by Owner/Reader" },
+    "/azkarCustom/{dhikrId}": { "schema": "CustomDhikr", "description": "Custom Azkar items managed by Owner/Reader" },
+    "/reels/{reelId}": { "schema": "Reel", "description": "Mishkah vertical reels with protected engagement counters" },
+    "/reels/{reelId}/comments/{commentId}": { "schema": "ReelComment", "description": "Comments on Mishkah reels" },
+    "/reels/{reelId}/likes/{userId}": { "schema": "ReelInteraction", "description": "Per-user likes for Mishkah reels" },
+    "/reels/{reelId}/saves/{userId}": { "schema": "ReelInteraction", "description": "Per-user saved reels for Mishkah" }
+  }
+}

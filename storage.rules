@@ -1,0 +1,64 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedIfEmailProvider() {
+      return !('firebase' in request.auth.token) || request.auth.token.firebase.get('sign_in_provider', '') != 'password' || ('email_verified' in request.auth.token && request.auth.token.email_verified == true);
+    }
+
+    function hasRoleDoc() {
+      return firestore.exists(/databases/(default)/documents/roles/$(request.auth.uid));
+    }
+
+    function roleDocValue() {
+      return firestore.get(/databases/(default)/documents/roles/$(request.auth.uid)).data.get('role', null);
+    }
+
+    function isOwnerEmail() {
+      return 'email_verified' in request.auth.token && request.auth.token.email_verified == true && 'email' in request.auth.token && request.auth.token.email is string && request.auth.token.email.lower() == 'iso84268e@gmail.com';
+    }
+
+    function isBootstrapReaderEmail() {
+      return 'email' in request.auth.token && request.auth.token.email is string && request.auth.token.email.lower() == 'fareedhosiensinger@gmail.com';
+    }
+
+    function isAuthorizedUploader() {
+      return isSignedIn() && ((isVerifiedIfEmailProvider() && isOwnerEmail()) || (hasRoleDoc() && roleDocValue() == 'reader') || (isVerifiedIfEmailProvider() && hasRoleDoc() && roleDocValue() == 'owner') || (!hasRoleDoc() && (request.auth.token.get('role', null) == 'reader' || (isVerifiedIfEmailProvider() && request.auth.token.get('role', null) == 'owner') || isBootstrapReaderEmail())));
+    }
+
+    function isOwnerOnly() {
+      return isSignedIn() && isVerifiedIfEmailProvider() && (isOwnerEmail() || (hasRoleDoc() && roleDocValue() == 'owner'));
+    }
+
+    match /recitations/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAuthorizedUploader() && request.resource != null && request.resource.size <= 150 * 1024 * 1024 && (request.resource.contentType.matches('audio/.*') || request.resource.contentType == 'application/ogg');
+      allow delete: if isAuthorizedUploader();
+    }
+
+    match /reciter/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAuthorizedUploader() && request.resource != null && request.resource.size <= 10 * 1024 * 1024 && request.resource.contentType.matches('image/.*');
+      allow delete: if isAuthorizedUploader();
+    }
+
+    match /adhan/{allPaths=**} {
+      allow read: if true;
+      allow write: if isOwnerOnly() && request.resource != null && request.resource.size <= 25 * 1024 * 1024 && (request.resource.contentType.matches('audio/.*') || request.resource.contentType == 'application/ogg');
+      allow delete: if isOwnerOnly();
+    }
+
+    match /reels/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAuthorizedUploader() && request.resource != null && (
+        (request.resource.contentType.matches('video/.*') && request.resource.size <= 100 * 1024 * 1024)
+        || (request.resource.contentType.matches('image/.*') && request.resource.size <= 10 * 1024 * 1024)
+      );
+      allow delete: if isAuthorizedUploader();
+    }
+  }
+}

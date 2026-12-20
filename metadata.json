@@ -1,0 +1,7 @@
+{
+  "name": "القارئ فريد حسين",
+  "description": "تطبيق تلاوات قرآنية للقارئ فريد حسين برواية حفص عن عاصم، مع متابعة الآية بالصوت، مواقيت الصلاة، الأذكار، والمسبحة الإلكترونية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+

@@ -1,0 +1,204 @@
+name: Full Multi-Platform Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.1)'
+        required: false
+        default: 'v1.0.1'
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          npm install --legacy-peer-deps
+          npm run verify:quran && npm test && npm run build
+          mkdir -p release-files
+          (cd dist && zip -r ../release-files/FareedHusseinQuran-web.zip .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-web
+          path: release-files/*
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - env:
+          CI: 'true'
+          RECITER_ICON_URL: ${{ vars.RECITER_ICON_URL || secrets.RECITER_ICON_URL }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          npm install --legacy-peer-deps
+          if [ -n "$RECITER_ICON_URL" ]; then
+            sudo apt-get update && sudo apt-get install -y imagemagick
+            curl -fsSL "$RECITER_ICON_URL" -o /tmp/reciter-latest-icon
+            node scripts/generate-assets.mjs --portrait /tmp/reciter-latest-icon
+          fi
+          npm run build
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            set +o pipefail
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platforms;android-35" "build-tools;35.0.0" || true
+            "$SDKMANAGER" "platforms;android-37" "build-tools;37.0.0" || "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0" || true
+          fi
+          npm install --no-save --legacy-peer-deps @capacitor/cli@^9.2.0 @capacitor/android@^9.2.0 @capacitor/assets@^4.0.0
+          rm -rf android
+          npx cap add android
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 --decode > android/app/google-services.json
+          fi
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > android/app/release.keystore
+          fi
+          node scripts/configure-android-release.mjs
+          npx capacitor-assets generate --android --assetPath resources --androidProject android
+          npx cap sync android
+          chmod +x android/gradlew
+          mkdir -p release-files
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASS" ]; then
+            (cd android && GRADLE_OPTS="-Dorg.gradle.jvmargs=-Xmx3072m" ./gradlew assembleRelease --no-daemon)
+            cp "$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)" release-files/FareedHusseinQuran.apk
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secrets are not configured; debug builds cannot install over previous builds without uninstalling."
+            (cd android && GRADLE_OPTS="-Dorg.gradle.jvmargs=-Xmx3072m" ./gradlew assembleDebug --no-daemon)
+            cp "$(ls android/app/build/outputs/apk/debug/*.apk | head -n 1)" release-files/FareedHusseinQuran.apk
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: release-files/FareedHusseinQuran.apk
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            rust_targets: x86_64-pc-windows-msvc
+            tauri_target: x86_64-pc-windows-msvc
+            bundles: nsis
+            label: windows
+          - platform: macos-latest
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+            tauri_target: universal-apple-darwin
+            bundles: dmg
+            label: macos
+          - platform: ubuntu-latest
+            rust_targets: x86_64-unknown-linux-gnu
+            tauri_target: x86_64-unknown-linux-gnu
+            bundles: appimage
+            label: linux
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Enable Windows long paths before checkout
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        run: |
+          git config --system core.longpaths true
+          try { Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name "LongPathsEnabled" -Value 1 -Type DWord -Force } catch { Write-Warning $_ }
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - if: matrix.platform == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libgtk-3-dev libssl-dev libxdo-dev curl wget file
+          sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+      - name: Configure short Cargo target dir on Windows
+        if: matrix.platform == 'windows-latest'
+        shell: bash
+        run: |
+          if [ -d /d ]; then
+            mkdir -p /d/t
+            echo "CARGO_TARGET_DIR=D:/t" >> "$GITHUB_ENV"
+          else
+            mkdir -p /c/t
+            echo "CARGO_TARGET_DIR=C:/t" >> "$GITHUB_ENV"
+          fi
+      - shell: bash
+        env:
+          CI: 'true'
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          NO_STRIP: 'true'
+        run: |
+          npm install --legacy-peer-deps
+          npm install --no-save --legacy-peer-deps @tauri-apps/cli@^2
+          if [ -n "${CARGO_TARGET_DIR:-}" ]; then
+            BUNDLE_DIR="${CARGO_TARGET_DIR}/${{ matrix.tauri_target }}/release/bundle"
+          else
+            BUNDLE_DIR="src-tauri/target/${{ matrix.tauri_target }}/release/bundle"
+          fi
+          if [ "${{ matrix.platform }}" = "macos-latest" ]; then
+            npx tauri build --ci --target ${{ matrix.tauri_target }} --bundles ${{ matrix.bundles }} || {
+              echo "::warning::Retrying macOS Tauri build once (handles transient hdiutil Resource busy errors)..."
+              sleep 8
+              npx tauri build --ci --target ${{ matrix.tauri_target }} --bundles ${{ matrix.bundles }}
+            }
+          else
+            npx tauri build --ci --target ${{ matrix.tauri_target }} --bundles ${{ matrix.bundles }}
+          fi
+          if [ ! -d "$BUNDLE_DIR" ]; then
+            echo "::error::Bundle directory not found: $BUNDLE_DIR"
+            exit 1
+          fi
+          mkdir -p release-files
+          if [ "${{ matrix.platform }}" = "windows-latest" ]; then
+            SRC="$(find "$BUNDLE_DIR" -maxdepth 3 -type f -name "*.exe" | head -n 1)"
+            cp "$SRC" release-files/FareedHusseinQuran-Setup.exe
+          elif [ "${{ matrix.platform }}" = "macos-latest" ]; then
+            SRC="$(find "$BUNDLE_DIR" -maxdepth 3 -type f -name "*.dmg" | head -n 1)"
+            cp "$SRC" release-files/FareedHusseinQuran.dmg
+          else
+            SRC="$(find "$BUNDLE_DIR" -maxdepth 3 -type f -name "*.AppImage" | head -n 1)"
+            cp "$SRC" release-files/FareedHusseinQuran.AppImage
+          fi
+          ls -lh release-files/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.label }}
+          path: release-files/*
+          if-no-files-found: error
+
+  publish-release:
+    needs: [web, android, desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: all-release-files
+          merge-multiple: true
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag || 'v1.0.1' }}
+          files: all-release-files/*
+          generate_release_notes: true

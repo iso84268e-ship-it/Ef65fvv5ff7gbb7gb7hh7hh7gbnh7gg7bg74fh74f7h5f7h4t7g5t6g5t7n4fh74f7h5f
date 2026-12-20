@@ -1,0 +1,369 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="mihrab_night"], [data-theme="mihrab_night"] *, [data-horizon-dark="true"], [data-horizon-dark="true"] *));
+
+@layer base {
+  :root,
+  [data-theme="dawn_manuscript"] {
+    --bg-canvas: #F7F3EA;
+    --bg-surface: #FFFDF8;
+    --bg-elevated: #EFE7D8;
+    --bg-glass: rgba(255, 253, 248, 0.88);
+    --ink-primary: #231A14;
+    --ink-muted: #695B4E;
+    --accent-primary: #8D3C23;
+    --accent-primary-deep: #6C2B17;
+    --accent-gold: #B8861B;
+    --accent-gold-soft: #F3DC99;
+    --border-hairline: rgba(184, 134, 27, 0.28);
+    --border-subtle: #E4DBC9;
+    --word-glow: rgba(198, 154, 50, 0.26);
+    --portrait-fade-rgb: 247, 243, 234;
+    --hero-badge-bg: rgba(141, 60, 35, 0.1);
+  }
+
+  [data-theme="mihrab_night"] {
+    --bg-canvas: #120E0B;
+    --bg-surface: #1B1510;
+    --bg-elevated: #261E17;
+    --bg-glass: rgba(27, 21, 16, 0.9);
+    --ink-primary: #F6EFE2;
+    --ink-muted: #BBAE9C;
+    --accent-primary: #D97A54;
+    --accent-primary-deep: #A95434;
+    --accent-gold: #E5BE62;
+    --accent-gold-soft: #F5DA92;
+    --border-hairline: rgba(229, 190, 98, 0.24);
+    --border-subtle: #342920;
+    --word-glow: rgba(229, 190, 98, 0.28);
+    --portrait-fade-rgb: 18, 14, 11;
+    --hero-badge-bg: rgba(229, 190, 98, 0.14);
+  }
+
+  [data-theme="emerald_garden"] {
+    --bg-canvas: #F3F6F1;
+    --bg-surface: #FCFDFB;
+    --bg-elevated: #E6ECE4;
+    --bg-glass: rgba(252, 253, 251, 0.9);
+    --ink-primary: #162620;
+    --ink-muted: #4E635A;
+    --accent-primary: #17594A;
+    --accent-primary-deep: #104237;
+    --accent-gold: #A97D1E;
+    --accent-gold-soft: #EED492;
+    --border-hairline: rgba(23, 89, 74, 0.24);
+    --border-subtle: #D5E0D7;
+    --word-glow: rgba(23, 89, 74, 0.18);
+    --portrait-fade-rgb: 243, 246, 241;
+    --hero-badge-bg: rgba(23, 89, 74, 0.1);
+  }
+
+  [data-theme="living_horizon"][data-horizon-phase="fajr_dawn"] {
+    --bg-canvas: #161E2E;
+    --bg-surface: #1E283C;
+    --bg-elevated: #28354E;
+    --bg-glass: rgba(30, 40, 60, 0.9);
+    --ink-primary: #F2F5FB;
+    --ink-muted: #B4C1D9;
+    --accent-primary: #D48A5E;
+    --accent-primary-deep: #A8633C;
+    --accent-gold: #E6C16C;
+    --accent-gold-soft: #F7DC9C;
+    --border-hairline: rgba(230, 193, 108, 0.26);
+    --border-subtle: #2F3E5B;
+    --word-glow: rgba(230, 193, 108, 0.26);
+    --portrait-fade-rgb: 22, 30, 46;
+    --hero-badge-bg: rgba(230, 193, 108, 0.15);
+  }
+
+  [data-theme="living_horizon"][data-horizon-phase="morning_gold"] {
+    --bg-canvas: #FAF5EA;
+    --bg-surface: #FFFDF8;
+    --bg-elevated: #F2E9D4;
+    --bg-glass: rgba(255, 253, 248, 0.9);
+    --ink-primary: #251B13;
+    --ink-muted: #6C5D4F;
+    --accent-primary: #934125;
+    --accent-primary-deep: #702E17;
+    --accent-gold: #B68317;
+    --accent-gold-soft: #F5DE9E;
+    --border-hairline: rgba(182, 131, 23, 0.28);
+    --border-subtle: #E6DBC4;
+    --word-glow: rgba(182, 131, 23, 0.25);
+    --portrait-fade-rgb: 250, 245, 234;
+    --hero-badge-bg: rgba(147, 65, 37, 0.1);
+  }
+
+  [data-theme="living_horizon"][data-horizon-phase="noon_parchment"] {
+    --bg-canvas: #F7F3EA;
+    --bg-surface: #FFFDF8;
+    --bg-elevated: #EFE7D8;
+    --bg-glass: rgba(255, 253, 248, 0.88);
+    --ink-primary: #231A14;
+    --ink-muted: #695B4E;
+    --accent-primary: #8D3C23;
+    --accent-primary-deep: #6C2B17;
+    --accent-gold: #B8861B;
+    --accent-gold-soft: #F3DC99;
+    --border-hairline: rgba(184, 134, 27, 0.28);
+    --border-subtle: #E4DBC9;
+    --word-glow: rgba(198, 154, 50, 0.26);
+    --portrait-fade-rgb: 247, 243, 234;
+    --hero-badge-bg: rgba(141, 60, 35, 0.1);
+  }
+
+  [data-theme="living_horizon"][data-horizon-phase="asr_amber"] {
+    --bg-canvas: #F6EFE3;
+    --bg-surface: #FFFBF3;
+    --bg-elevated: #EDE1CC;
+    --bg-glass: rgba(255, 251, 243, 0.9);
+    --ink-primary: #281B12;
+    --ink-muted: #6E5948;
+    --accent-primary: #9C4321;
+    --accent-primary-deep: #783115;
+    --accent-gold: #B67D14;
+    --accent-gold-soft: #F4D58B;
+    --border-hairline: rgba(182, 125, 20, 0.3);
+    --border-subtle: #E2D2BA;
+    --word-glow: rgba(182, 125, 20, 0.26);
+    --portrait-fade-rgb: 246, 239, 227;
+    --hero-badge-bg: rgba(156, 67, 33, 0.1);
+  }
+
+  [data-theme="living_horizon"][data-horizon-phase="maghrib_dusk"] {
+    --bg-canvas: #24161A;
+    --bg-surface: #301E23;
+    --bg-elevated: #3E272D;
+    --bg-glass: rgba(48, 30, 35, 0.9);
+    --ink-primary: #FAF1EE;
+    --ink-muted: #CFB8B4;
+    --accent-primary: #E07D5B;
+    --accent-primary-deep: #B55738;
+    --accent-gold: #E8BD67;
+    --accent-gold-soft: #F7DCA1;
+    --border-hairline: rgba(232, 189, 103, 0.25);
+    --border-subtle: #4A3137;
+    --word-glow: rgba(232, 189, 103, 0.28);
+    --portrait-fade-rgb: 36, 22, 26;
+    --hero-badge-bg: rgba(232, 189, 103, 0.14);
+  }
+
+  [data-theme="living_horizon"][data-horizon-phase="isha_night"] {
+    --bg-canvas: #120E0B;
+    --bg-surface: #1B1510;
+    --bg-elevated: #261E17;
+    --bg-glass: rgba(27, 21, 16, 0.9);
+    --ink-primary: #F6EFE2;
+    --ink-muted: #BBAE9C;
+    --accent-primary: #D97A54;
+    --accent-primary-deep: #A95434;
+    --accent-gold: #E5BE62;
+    --accent-gold-soft: #F5DA92;
+    --border-hairline: rgba(229, 190, 98, 0.24);
+    --border-subtle: #342920;
+    --word-glow: rgba(229, 190, 98, 0.28);
+    --portrait-fade-rgb: 18, 14, 11;
+    --hero-badge-bg: rgba(229, 190, 98, 0.14);
+  }
+
+  html {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-family: 'Tajawal', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    overflow-x: hidden;
+    overscroll-behavior-y: contain;
+    min-height: 100dvh;
+    transition: background-color 0.45s ease, color 0.35s ease;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-gold);
+    outline-offset: 2px;
+  }
+}
+
+/* Custom typography utilities bound to local WOFF2 fonts */
+.font-quran {
+  font-family: 'Amiri Quran', 'Amiri', serif;
+  line-height: 2.28;
+  font-feature-settings: "liga" 1, "calt" 1, "kern" 1;
+}
+
+.font-naskh {
+  font-family: 'Amiri', Georgia, serif;
+}
+
+.font-kufi {
+  font-family: 'Reem Kufi', 'Amiri', serif;
+}
+
+.font-diwani {
+  font-family: 'Diwani Letter', 'DecoType Naskh', 'Amiri', 'Tajawal', serif;
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+
+/* Subtle manuscript parchment grain & filigree helpers */
+.bg-manuscript-grid {
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(198, 154, 50, 0.05) 0%, transparent 45%),
+    radial-gradient(circle at 80% 80%, rgba(141, 60, 35, 0.04) 0%, transparent 45%);
+}
+
+/* Seamless portrait fade mask matching active theme background RGB */
+.portrait-theme-fade {
+  background: linear-gradient(
+    to top,
+    rgb(var(--portrait-fade-rgb)) 0%,
+    rgba(var(--portrait-fade-rgb), 0.92) 22%,
+    rgba(var(--portrait-fade-rgb), 0.35) 55%,
+    rgba(var(--portrait-fade-rgb), 0) 100%
+  );
+}
+
+.portrait-side-fade {
+  background: radial-gradient(
+    circle at center 38%,
+    rgba(var(--portrait-fade-rgb), 0) 42%,
+    rgba(var(--portrait-fade-rgb), 0.72) 78%,
+    rgb(var(--portrait-fade-rgb)) 100%
+  );
+}
+
+/* Active word illumination */
+.quran-word {
+  display: inline;
+  border-radius: 0.45rem;
+  padding: 0.05em 0.16em;
+  transition: background-color 140ms ease, color 140ms ease, text-shadow 140ms ease;
+}
+
+.quran-word-active {
+  background-color: var(--word-glow);
+  color: var(--accent-primary);
+  text-shadow: 0 0 18px var(--word-glow);
+}
+
+@keyframes archStrokeDraw {
+  from {
+    stroke-dashoffset: 680;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-arch-draw {
+  stroke-dasharray: 680;
+  animation: archStrokeDraw 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes subtleHaloBreath {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.75;
+  }
+}
+
+.animate-halo-breath {
+  animation: subtleHaloBreath 4.5s ease-in-out infinite;
+}
+
+@keyframes makerSealReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes makerTextShimmer {
+  0% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: -100% 50%;
+  }
+}
+
+.animate-maker-seal {
+  animation: makerSealReveal 1.25s cubic-bezier(0.22, 1, 0.36, 1) 0.35s both;
+}
+
+.animate-maker-text {
+  background-image: linear-gradient(
+    110deg,
+    var(--accent-primary) 0%,
+    var(--accent-primary) 38%,
+    var(--accent-gold) 50%,
+    var(--accent-primary) 62%,
+    var(--accent-primary) 100%
+  );
+  background-size: 240% 100%;
+  background-position: 100% 50%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: makerTextShimmer 3.6s ease-in-out 0.9s infinite;
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--accent-gold) 35%, transparent);
+  border-radius: 9999px;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

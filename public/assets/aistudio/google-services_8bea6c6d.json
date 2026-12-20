@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "320424301303",
+    "project_id": "fareed-hussein-9e0b7",
+    "storage_bucket": "fareed-hussein-9e0b7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:320424301303:android:65baafdd778482077eb9f2",
+        "android_client_info": {
+          "package_name": "com.islamramadan.fareedhussein"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "320424301303-52co7opaorrcv361cvb79mssot00gel3.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB5__QLzLBWaMZ3fvatiHSIGmxDG9zoNlc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "320424301303-52co7opaorrcv361cvb79mssot00gel3.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

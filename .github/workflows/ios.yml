@@ -1,0 +1,74 @@
+name: iOS Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+jobs:
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+      - name: Build web assets
+        run: npm run build
+      - name: Prepare Capacitor iOS project (Swift Package Manager)
+        env:
+          CI: 'true'
+          GOOGLE_SERVICE_INFO_PLIST_BASE64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
+        run: |
+          npm install --no-save --legacy-peer-deps @capacitor/cli@^9.2.0 @capacitor/ios@^9.2.0 @capacitor/assets@^4.0.0
+          rm -rf ios
+          npx cap add ios
+          if [ -n "$GOOGLE_SERVICE_INFO_PLIST_BASE64" ]; then
+            printf '%s' "$GOOGLE_SERVICE_INFO_PLIST_BASE64" | tr -d '[:space:]' | base64 --decode > ios/App/App/GoogleService-Info.plist
+          fi
+          npx capacitor-assets generate --ios --assetPath resources --iosProject ios/App
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            brew install ffmpeg || true
+          fi
+          node scripts/configure-ios-audio.mjs
+          npx cap sync ios
+      - name: Build Unsigned Archive & IPA
+        working-directory: ios/App
+        run: |
+          XCODE_FLAG="-project App.xcodeproj"
+          if [ -d "App.xcworkspace" ]; then
+            XCODE_FLAG="-workspace App.xcworkspace"
+          fi
+          rm -rf build
+          xcodebuild -resolvePackageDependencies $XCODE_FLAG -scheme App -skipPackagePluginValidation -skipMacroValidation
+          xcodebuild \
+            $XCODE_FLAG \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/build/App.xcarchive" \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER=""
+          ls -la build/App.xcarchive/Products/Applications
+          mkdir -p build/Payload
+          cp -R build/App.xcarchive/Products/Applications/*.app build/Payload/
+          if ! ls build/Payload/*.app >/dev/null 2>&1; then
+            echo "::error::No .app bundle found in App.xcarchive"
+            exit 1
+          fi
+          (cd build && zip -ry FareedHusseinQuran.ipa Payload)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: ios/App/build/FareedHusseinQuran.ipa
+          if-no-files-found: error
