@@ -282,6 +282,22 @@ jobs:
             echo "PUBLIC_RELEASES_REPO / PUBLIC_RELEASES_TOKEN not configured; skipping public mirror."
             exit 0
           fi
+          rm -rf /tmp/public-download-site
+          mkdir -p /tmp/public-download-site
+          sed "s|__RELEASES_REPO__|${PUBLIC_RELEASES_REPO}|g" public/download.html > /tmp/public-download-site/index.html
+          touch /tmp/public-download-site/.nojekyll
+          (
+            cd /tmp/public-download-site
+            git init -b gh-pages
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add index.html .nojekyll
+            git commit -m "chore: update public download hub for ${RELEASE_TAG}"
+            git push --force "https://x-access-token:${PUBLIC_RELEASES_TOKEN}@github.com/${PUBLIC_RELEASES_REPO}.git" gh-pages
+          ) || {
+            echo "::error::Failed pushing gh-pages to ${PUBLIC_RELEASES_REPO}. Verify PUBLIC_RELEASES_TOKEN is a Fine-grained PAT with 'Only select repositories: ${PUBLIC_RELEASES_REPO}' and 'Contents: Read and write' (or a Classic PAT with 'repo' scope)."
+            exit 1
+          }
           node -e '
             const fs = require("node:fs");
             const path = require("node:path");
@@ -292,7 +308,15 @@ jobs:
               const headers = {
                 Authorization: `Bearer ${token}`,
                 Accept: "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
                 "User-Agent": "fareed-hussein-release-mirror"
+              };
+              const failWithHint = async (label, res) => {
+                const body = await res.text();
+                if (res.status === 403 || res.status === 401) {
+                  console.error(`::error::${label} (${res.status}). Update PUBLIC_RELEASES_TOKEN in GitHub Secrets: Fine-grained PAT must select ONLY ${repo} and grant Repository permissions -> Contents: Read and write (or Classic PAT with repo scope).`);
+                }
+                throw new Error(`${label}: ${res.status} ${body}`);
               };
               let res = await fetch(`https://api.github.com/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`, { headers });
               let release;
@@ -300,14 +324,20 @@ jobs:
                 res = await fetch(`https://api.github.com/repos/${repo}/releases`, {
                   method: "POST",
                   headers: { ...headers, "Content-Type": "application/json" },
-                  body: JSON.stringify({ tag_name: tag, name: `القارئ فريد حسين — ${tag}`, draft: false, prerelease: false })
+                  body: JSON.stringify({
+                    tag_name: tag,
+                    target_commitish: "gh-pages",
+                    name: `القارئ فريد حسين — ${tag}`,
+                    draft: false,
+                    prerelease: false
+                  })
                 });
-                if (!res.ok) throw new Error(`Create release failed: ${res.status} ${await res.text()}`);
+                if (!res.ok) await failWithHint("Create release failed", res);
                 release = await res.json();
               } else if (res.ok) {
                 release = await res.json();
               } else {
-                throw new Error(`Fetch release failed: ${res.status} ${await res.text()}`);
+                await failWithHint("Fetch release failed", res);
               }
               const uploadBase = release.upload_url.replace(/\{.*$/, "");
               const existing = Array.isArray(release.assets) ? release.assets : [];
@@ -325,18 +355,8 @@ jobs:
                   headers: { ...headers, "Content-Type": "application/octet-stream", "Content-Length": String(data.length) },
                   body: data
                 });
-                if (!up.ok) throw new Error(`Upload ${file} failed: ${up.status} ${await up.text()}`);
+                if (!up.ok) await failWithHint(`Upload ${file} failed`, up);
                 console.log(`Mirrored ${file} (${data.length} bytes) to ${repo}@${tag}`);
               }
             })().catch((err) => { console.error(err); process.exit(1); });
           '
-          mkdir -p /tmp/public-download-site
-          sed "s|__RELEASES_REPO__|${PUBLIC_RELEASES_REPO}|g" public/download.html > /tmp/public-download-site/index.html
-          touch /tmp/public-download-site/.nojekyll
-          cd /tmp/public-download-site
-          git init -b gh-pages
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.html .nojekyll
-          git commit -m "chore: update public download hub for ${RELEASE_TAG}"
-          git push --force "https://x-access-token:${PUBLIC_RELEASES_TOKEN}@github.com/${PUBLIC_RELEASES_REPO}.git" gh-pages
