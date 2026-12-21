@@ -149,12 +149,22 @@ jobs:
             cp "$(ls android/app/build/outputs/bundle/release/*.aab | head -n 1)" artifacts/aab/FareedHusseinQuran.aab
           fi
           node scripts/build-update-pack.mjs --out artifacts/ota
+          SHA_INFO=""
+          if [ -f android/app/release.keystore ] && [ -n "$KEYSTORE_PASS" ]; then
+            SHA_INFO="$(keytool -list -v -keystore android/app/release.keystore -storepass "$KEYSTORE_PASS" 2>/dev/null | grep -E 'SHA1:|SHA256:' | head -n 2 || true)"
+          elif [ -f "$HOME/.android/debug.keystore" ]; then
+            SHA_INFO="$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | grep -E 'SHA1:|SHA256:' | head -n 2 || true)"
+          fi
           {
             echo "### Android Build Summary"
             if [ "$SIGNED_STATUS" = "release" ]; then
               echo "- **In-place updates:** Enabled (signed with persistent project keystore)"
             else
               echo "- **In-place updates:** WARNING — Debug keystore used. If an older APK signed with a different key is already installed, uninstall it once before installing, or configure ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD secrets."
+            fi
+            if [ -n "$SHA_INFO" ]; then
+              echo "- **Firebase Console SHA Fingerprints (for Google Sign-In on \`com.islamramadan.fareedhussein\`):**"
+              echo "$SHA_INFO" | sed 's/^[[:space:]]*/  - /'
             fi
             echo "- **APK Download:** Contains only \`FareedHusseinQuran.apk\`"
             ls -lh artifacts/apk/ | tail -n +2 | sed 's/^/  - /'

@@ -125,6 +125,16 @@ export function patchBuildGradle(gradleContent, options) {
     next = next.replace(/(buildTypes\s*\{)/, `${debugBlock}\n    $1`);
   }
 
+  // Native Google Play Services account picker dependency (NativeGoogleAuthPlugin)
+  if (!next.includes('play-services-auth')) {
+    const depLine = '    implementation "com.google.android.gms:play-services-auth:21.3.0"';
+    if (/dependencies\s*\{/.test(next)) {
+      next = next.replace(/(dependencies\s*\{)/, `$1\n${depLine}`);
+    } else {
+      next += `\ndependencies {\n${depLine}\n}\n`;
+    }
+  }
+
   return next;
 }
 
@@ -254,6 +264,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(NativeAdhanPlugin.class);
+        registerPlugin(NativeGoogleAuthPlugin.class);
         super.onCreate(savedInstanceState);
 
         Window window = getWindow();

@@ -50,6 +50,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           npm install --legacy-peer-deps
           if [ -n "$RECITER_ICON_URL" ]; then
@@ -69,11 +70,64 @@ jobs:
           npm install --no-save --legacy-peer-deps @capacitor/cli@^9.2.0 @capacitor/android@^9.2.0 @capacitor/assets@^4.0.0
           rm -rf android
           npx cap add android
-          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 --decode > android/app/google-services.json
+          if [ -n "$GOOGLE_SERVICES_JSON" ] || [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            node -e '
+              const fs = require("node:fs");
+              const rawJsonSecret = (process.env.GOOGLE_SERVICES_JSON || "").trim();
+              const rawB64Secret = (process.env.GOOGLE_SERVICES_JSON_BASE64 || "").trim();
+              const rawInput = rawJsonSecret || rawB64Secret;
+              const mode = rawJsonSecret ? "GOOGLE_SERVICES_JSON" : "GOOGLE_SERVICES_JSON_BASE64";
+              let text = rawInput;
+              if (!text.startsWith("{")) {
+                let clean = text
+                  .replace(/^\uFEFF/, "")
+                  .replace(/^["'\'']|["'\'']$/g, "")
+                  .replace(/[\s\r\n]+/g, "")
+                  .replace(/-/g, "+")
+                  .replace(/_/g, "/");
+                console.log(`${mode}: clean base64 length=${clean.length}`);
+                const mod = clean.length % 4;
+                if (mod === 2) clean += "==";
+                else if (mod === 3) clean += "=";
+                else if (mod === 1) {
+                  console.error(`::error::${mode} length (${clean.length}) mod 4 === 1 (truncated or corrupted secret). Expected 1368 chars for standard google-services.json.`);
+                  process.exit(1);
+                }
+                text = Buffer.from(clean, "base64").toString("utf8");
+              }
+              text = text.replace(/^\uFEFF/, "").trim();
+              let parsed;
+              try {
+                parsed = JSON.parse(text);
+              } catch (err) {
+                const tail = text.slice(-40).replace(/AIza[0-9A-Za-z_-]+/g, "[REDACTED]");
+                console.error(`::error::Decoded android/app/google-services.json from ${mode} is invalid JSON (${err.message}). Bytes=${Buffer.byteLength(text, "utf8")}, EndsWithBrace=${text.endsWith("}")}, Tail=${JSON.stringify(tail)}. Paste the full JSON into GOOGLE_SERVICES_JSON or full Base64 into GOOGLE_SERVICES_JSON_BASE64.`);
+                process.exit(1);
+              }
+              const clients = Array.isArray(parsed.client) ? parsed.client : [];
+              const hasApp = clients.some(
+                (c) => c?.client_info?.android_client_info?.package_name === "com.islamramadan.fareedhussein"
+              );
+              if (!hasApp) {
+                console.error("::error::google-services.json does not contain package_name com.islamramadan.fareedhussein.");
+                process.exit(1);
+              }
+              const hasAndroidOAuth = clients.some(
+                (c) => Array.isArray(c?.oauth_client) && c.oauth_client.some((o) => o?.client_type === 1)
+              );
+              if (!hasAndroidOAuth) {
+                console.warn("::warning::google-services.json has no Android OAuth client (client_type 1). Add SHA-1 & SHA-256 fingerprints in Firebase Console for native Google Sign-In.");
+              }
+              fs.writeFileSync("android/app/google-services.json", JSON.stringify(parsed, null, 2) + "\n", "utf8");
+              console.log(`Validated android/app/google-services.json from ${mode} (bytes=${Buffer.byteLength(text, "utf8")}, project=${parsed?.project_info?.project_id || "unknown"}, clients=${clients.length}, androidOAuth=${hasAndroidOAuth})`);
+            '
           fi
           if [ -n "$KEYSTORE_BASE64" ]; then
-            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > android/app/release.keystore
+            node -e '
+              const fs = require("node:fs");
+              let clean = (process.env.KEYSTORE_BASE64 || "").replace(/^\uFEFF/, "").replace(/[\s\r\n]+/g, "");
+              fs.writeFileSync("android/app/release.keystore", Buffer.from(clean, "base64"));
+            '
           fi
           node scripts/configure-android-release.mjs
           npx capacitor-assets generate --android --assetPath resources --androidProject android
@@ -87,6 +141,18 @@ jobs:
             echo "::warning::ANDROID_KEYSTORE_BASE64 secrets are not configured; debug builds cannot install over previous builds without uninstalling."
             (cd android && GRADLE_OPTS="-Dorg.gradle.jvmargs=-Xmx3072m" ./gradlew assembleDebug --no-daemon)
             cp "$(ls android/app/build/outputs/apk/debug/*.apk | head -n 1)" release-files/FareedHusseinQuran.apk
+          fi
+          SHA_INFO=""
+          if [ -f android/app/release.keystore ] && [ -n "$KEYSTORE_PASS" ]; then
+            SHA_INFO="$(keytool -list -v -keystore android/app/release.keystore -storepass "$KEYSTORE_PASS" 2>/dev/null | grep -E 'SHA1:|SHA256:' | head -n 2 || true)"
+          elif [ -f "$HOME/.android/debug.keystore" ]; then
+            SHA_INFO="$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | grep -E 'SHA1:|SHA256:' | head -n 2 || true)"
+          fi
+          if [ -n "$SHA_INFO" ]; then
+            {
+              echo "### Android Firebase Google Sign-In Fingerprints (\`com.islamramadan.fareedhussein\`)"
+              echo "$SHA_INFO" | sed 's/^[[:space:]]*/- /'
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -192,6 +258,10 @@ jobs:
     needs: [web, android, desktop]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            public/download.html
       - uses: actions/download-artifact@v4
         with:
           path: all-release-files
@@ -202,3 +272,71 @@ jobs:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag || 'v1.0.1' }}
           files: all-release-files/*
           generate_release_notes: true
+      - name: Mirror binaries & download hub to public releases repo (if configured)
+        env:
+          PUBLIC_RELEASES_REPO: ${{ secrets.PUBLIC_RELEASES_REPO }}
+          PUBLIC_RELEASES_TOKEN: ${{ secrets.PUBLIC_RELEASES_TOKEN }}
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag || 'v1.0.1' }}
+        run: |
+          if [ -z "$PUBLIC_RELEASES_REPO" ] || [ -z "$PUBLIC_RELEASES_TOKEN" ]; then
+            echo "PUBLIC_RELEASES_REPO / PUBLIC_RELEASES_TOKEN not configured; skipping public mirror."
+            exit 0
+          fi
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            (async () => {
+              const repo = process.env.PUBLIC_RELEASES_REPO;
+              const token = process.env.PUBLIC_RELEASES_TOKEN;
+              const tag = process.env.RELEASE_TAG;
+              const headers = {
+                Authorization: `Bearer ${token}`,
+                Accept: "application/vnd.github+json",
+                "User-Agent": "fareed-hussein-release-mirror"
+              };
+              let res = await fetch(`https://api.github.com/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`, { headers });
+              let release;
+              if (res.status === 404) {
+                res = await fetch(`https://api.github.com/repos/${repo}/releases`, {
+                  method: "POST",
+                  headers: { ...headers, "Content-Type": "application/json" },
+                  body: JSON.stringify({ tag_name: tag, name: `القارئ فريد حسين — ${tag}`, draft: false, prerelease: false })
+                });
+                if (!res.ok) throw new Error(`Create release failed: ${res.status} ${await res.text()}`);
+                release = await res.json();
+              } else if (res.ok) {
+                release = await res.json();
+              } else {
+                throw new Error(`Fetch release failed: ${res.status} ${await res.text()}`);
+              }
+              const uploadBase = release.upload_url.replace(/\{.*$/, "");
+              const existing = Array.isArray(release.assets) ? release.assets : [];
+              const dir = "all-release-files";
+              for (const file of fs.readdirSync(dir)) {
+                const full = path.join(dir, file);
+                if (!fs.statSync(full).isFile()) continue;
+                const old = existing.find((a) => a.name === file);
+                if (old) {
+                  await fetch(`https://api.github.com/repos/${repo}/releases/assets/${old.id}`, { method: "DELETE", headers });
+                }
+                const data = fs.readFileSync(full);
+                const up = await fetch(`${uploadBase}?name=${encodeURIComponent(file)}`, {
+                  method: "POST",
+                  headers: { ...headers, "Content-Type": "application/octet-stream", "Content-Length": String(data.length) },
+                  body: data
+                });
+                if (!up.ok) throw new Error(`Upload ${file} failed: ${up.status} ${await up.text()}`);
+                console.log(`Mirrored ${file} (${data.length} bytes) to ${repo}@${tag}`);
+              }
+            })().catch((err) => { console.error(err); process.exit(1); });
+          '
+          mkdir -p /tmp/public-download-site
+          sed "s|__RELEASES_REPO__|${PUBLIC_RELEASES_REPO}|g" public/download.html > /tmp/public-download-site/index.html
+          touch /tmp/public-download-site/.nojekyll
+          cd /tmp/public-download-site
+          git init -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html .nojekyll
+          git commit -m "chore: update public download hub for ${RELEASE_TAG}"
+          git push --force "https://x-access-token:${PUBLIC_RELEASES_TOKEN}@github.com/${PUBLIC_RELEASES_REPO}.git" gh-pages

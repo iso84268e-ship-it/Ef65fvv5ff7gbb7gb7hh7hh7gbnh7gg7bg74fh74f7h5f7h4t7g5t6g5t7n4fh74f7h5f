@@ -155,4 +155,23 @@ describe('Android In-Place Update, Maximum Device Compatibility & Portrait Icon 
     }
     expect(fs.existsSync(path.join(root, 'public/audio/azkar/azkar_morning.mp3'))).toBe(false);
   });
+
+  it('wires native Google Play Services account picker plugin and play-services-auth dependency', async () => {
+    const { buildMainActivityJava } = await import('../../scripts/configure-android-release.mjs');
+    const patched = patchBuildGradle(SAMPLE_GRADLE, {
+      versionCode: 1009,
+      versionName: '1.0.1',
+      enableReleaseSigning: true,
+    });
+    expect(patched).toContain('com.google.android.gms:play-services-auth:21.3.0');
+    expect(buildMainActivityJava()).toContain('registerPlugin(NativeGoogleAuthPlugin.class);');
+
+    const googlePluginPath = path.join(root, 'scripts/android-native/NativeGoogleAuthPlugin.java');
+    expect(fs.existsSync(googlePluginPath)).toBe(true);
+    const java = fs.readFileSync(googlePluginPath, 'utf8');
+    expect(java).toContain('@CapacitorPlugin(name = "NativeGoogleAuth")');
+    expect(java).toContain('.requestIdToken(webClientId)');
+    expect(java).toContain('startActivityForResult(call, signInIntent, "handleGoogleSignInResult")');
+    expect(java).toContain('client.signOut()');
+  });
 });

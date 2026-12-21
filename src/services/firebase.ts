@@ -1,3 +1,4 @@
+import { registerPlugin } from '@capacitor/core';
 import { initializeApp } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 import {
@@ -664,21 +665,86 @@ export async function deleteUserByOwner(params: {
   });
 }
 
+interface NativeGoogleAuthBridge {
+  signIn(options?: { webClientId?: string; promptSelectAccount?: boolean }): Promise<{
+    idToken?: string;
+    email?: string;
+    displayName?: string;
+    photoUrl?: string;
+  }>;
+  signOut(options?: { webClientId?: string }): Promise<void>;
+}
+
+const NativeGoogleAuth = registerPlugin<NativeGoogleAuthBridge>('NativeGoogleAuth');
+
 interface NativeGoogleAuthPlugin {
   initialize?: (opts?: Record<string, unknown>) => Promise<void>;
-  signIn?: () => Promise<{ authentication?: { idToken?: string }; idToken?: string }>;
+  signIn?: (opts?: Record<string, unknown>) => Promise<{ authentication?: { idToken?: string }; idToken?: string }>;
   login?: (opts: { provider: string; options?: Record<string, unknown> }) => Promise<{ result?: { idToken?: string } }>;
   signInWithGoogle?: () => Promise<{ credential?: { idToken?: string }; idToken?: string }>;
 }
 
+function mapNativeGoogleAuthError(nativeErr: unknown): Error & { code?: string } {
+  const code = String((nativeErr as { code?: string })?.code || '').toUpperCase();
+  const msg = String((nativeErr as { message?: string })?.message || '').toLowerCase();
+
+  if (code === 'CANCELLED' || code.includes('CANCEL') || msg.includes('cancel') || msg.includes('dismiss')) {
+    const cancelErr = new Error('تم إلغاء تسجيل الدخول بحساب Google.') as Error & { code?: string };
+    cancelErr.code = 'auth/popup-closed-by-user';
+    return cancelErr;
+  }
+  if (code === 'DEVELOPER_ERROR' || code === 'MISSING_ID_TOKEN' || msg.includes('developer_error')) {
+    const devErr = new Error(
+      'يلزم إضافة بصمة SHA-1 و SHA-256 الخاصة بملف APK في Firebase Console ضمن تطبيق Android (com.islamramadan.fareedhussein) لتفعيل نافذة حسابات Google.'
+    ) as Error & { code?: string };
+    devErr.code = 'auth/google-sha1-mismatch';
+    return devErr;
+  }
+  if (code === 'PLAY_SERVICES_UNAVAILABLE') {
+    const gmsErr = new Error(
+      'خدمات Google Play غير متوفرة أو تحتاج إلى تحديث على هذا الجهاز؛ يمكنك الدخول فورًا بالبريد الإلكتروني وكلمة المرور.'
+    ) as Error & { code?: string };
+    gmsErr.code = 'auth/play-services-unavailable';
+    return gmsErr;
+  }
+  if (code === 'NETWORK_ERROR' || msg.includes('network')) {
+    const netErr = new Error('تعذر الاتصال بخدمة Google، يرجى التحقق من اتصال الإنترنت.') as Error & { code?: string };
+    netErr.code = 'auth/network-request-failed';
+    return netErr;
+  }
+  const err = new Error('تعذر إتمام تسجيل الدخول بحساب Google حاليًا.') as Error & { code?: string };
+  err.code = code ? `auth/${code.toLowerCase()}` : 'auth/google-native-failed';
+  return err;
+}
+
 async function tryNativeGoogleIdToken(): Promise<string | null> {
   if (typeof window === 'undefined') return null;
+
+  const webClientId = (firebaseConfig as { oAuthClientId?: string }).oAuthClientId || '';
+
+  // 0. Built-in NativeGoogleAuthPlugin (Google Play Services account picker)
+  try {
+    const res = await NativeGoogleAuth.signIn({
+      webClientId,
+      promptSelectAccount: true,
+    });
+    if (res?.idToken) return res.idToken;
+  } catch (err) {
+    const code = String((err as { code?: string })?.code || '').toUpperCase();
+    const msg = String((err as { message?: string })?.message || '').toLowerCase();
+    const isUnimplemented =
+      code === 'UNIMPLEMENTED' ||
+      code === 'UNAVAILABLE' ||
+      msg.includes('not implemented');
+    if (!isUnimplemented) {
+      throw err;
+    }
+  }
+
   const plugins = (window as unknown as {
     Capacitor?: { Plugins?: Record<string, NativeGoogleAuthPlugin | undefined> };
   }).Capacitor?.Plugins;
   if (!plugins) return null;
-
-  const webClientId = (firebaseConfig as { oAuthClientId?: string }).oAuthClientId || '';
 
   // 1. @capacitor-firebase/authentication
   if (plugins.FirebaseAuthentication?.signInWithGoogle) {
@@ -726,18 +792,11 @@ export const loginWithGoogle = async () => {
         return ensureUserProfile(result.user);
       }
     } catch (nativeErr) {
-      const code = String((nativeErr as { code?: string })?.code || '').toLowerCase();
-      const msg = String((nativeErr as { message?: string })?.message || '').toLowerCase();
-      if (code.includes('cancel') || msg.includes('cancel') || msg.includes('dismiss')) {
-        const cancelErr = new Error('تم إلغاء تسجيل الدخول بحساب Google.') as Error & { code?: string };
-        cancelErr.code = 'auth/popup-closed-by-user';
-        throw cancelErr;
-      }
-      throw nativeErr;
+      throw mapNativeGoogleAuthError(nativeErr);
     }
 
     const err = new Error(
-      'تسجيل الدخول بـ Google داخل التطبيقات المثبتة يتطلب تفعيل إضافة Google الأصلية (Credential Manager / GoogleAuth) مع ملف google-services.json وبصمة SHA-1، لأن Google تمنع نوافذ الويب داخل WebView. يمكنك الدخول الآن فورًا بالبريد الإلكتروني وكلمة المرور.'
+      'تسجيل الدخول بـ Google غير متاح في هذه النسخة القديمة؛ يرجى تحديث التطبيق لأحدث إصدار APK أو الدخول بالبريد الإلكتروني وكلمة المرور.'
     ) as Error & { code?: string };
     err.code = 'auth/native-google-unsupported';
     throw err;
@@ -829,6 +888,10 @@ export const requestPasswordReset = async (email: string) => {
 };
 
 export const logoutUser = async () => {
+  if (isNativePlatform()) {
+    const webClientId = (firebaseConfig as { oAuthClientId?: string }).oAuthClientId || '';
+    await NativeGoogleAuth.signOut({ webClientId }).catch(() => {});
+  }
   await signOut(auth);
 };
 

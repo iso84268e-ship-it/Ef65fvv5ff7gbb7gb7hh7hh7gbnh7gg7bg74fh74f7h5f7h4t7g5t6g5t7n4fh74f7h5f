@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, KeyRound, Loader2, Lock, Mail, User } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Loader2, Lock, Mail, User } from 'lucide-react';
 import {
   loginWithEmail,
   loginWithGoogle,
   registerWithEmail,
   requestPasswordReset,
 } from '../services/firebase';
-import { isNativePlatform } from '../platform';
 import { Button, Sheet, Surface } from '../design/ui';
 
 interface AuthSheetProps {
@@ -22,17 +21,18 @@ export const AuthSheet: React.FC<AuthSheetProps> = ({
   onSuccess,
   onOpenLegal,
 }) => {
-  const isNative = isNativePlatform();
   const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
 
   const handleGoogleSignIn = async () => {
     setLoading(true);
+    setGoogleLoading(true);
     setErrorMsg('');
     setInfoMsg('');
     try {
@@ -43,9 +43,17 @@ export const AuthSheet: React.FC<AuthSheetProps> = ({
       }
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code;
-      if (code === 'auth/native-google-unsupported') {
+      if (code === 'auth/google-sha1-mismatch') {
         setErrorMsg(
-          'زر Google داخل نسخة التطبيق المثبتة يعمل فور ربط إضافة المصادقة الأصلية (GoogleAuth / Credential Manager) وملف google-services.json وبصمة SHA-1، لأن Google تمنع نوافذ الويب داخل WebView. ويمكنك الدخول فورًا الآن بالبريد وكلمة المرور أو عبر «تعيين كلمة مرور» لحسابك.'
+          'لتشغيل نافذة اختيار حسابات Google في نسخة APK: أضف بصمة SHA-1 و SHA-256 (المطبوعة في ملخص بناء Android على GitHub) داخل Firebase Console لتطبيق com.islamramadan.fareedhussein ثم أعد التحديث.'
+        );
+      } else if (code === 'auth/play-services-unavailable') {
+        setErrorMsg(
+          'خدمات Google Play غير متوفرة أو تحتاج إلى تحديث على هذا الجهاز. يمكنك تسجيل الدخول فورًا بالبريد الإلكتروني وكلمة المرور أدناه.'
+        );
+      } else if (code === 'auth/native-google-unsupported') {
+        setErrorMsg(
+          'هذه النسخة من التطبيق قديمة ولا تحتوي على نافذة حسابات Google الأصلية. حدّث التطبيق إلى آخر إصدار APK أو ادخل بالبريد الإلكتروني وكلمة المرور.'
         );
       } else if (code === 'auth/network-request-failed') {
         setErrorMsg('تعذر الاتصال بخدمة تسجيل الدخول، يرجى التحقق من اتصال الإنترنت.');
@@ -53,7 +61,8 @@ export const AuthSheet: React.FC<AuthSheetProps> = ({
         code === 'auth/popup-closed-by-user' ||
         code === 'auth/cancelled-popup-request'
       ) {
-        setErrorMsg('تم إغلاق نافذة تسجيل الدخول قبل إتمام المصادقة.');
+        // User dismissed the account chooser intentionally — keep UI calm
+        setErrorMsg('');
       } else if (
         code === 'auth/popup-blocked' ||
         code === 'auth/operation-not-supported-in-this-environment'
@@ -72,6 +81,7 @@ export const AuthSheet: React.FC<AuthSheetProps> = ({
       }
     } finally {
       setLoading(false);
+      setGoogleLoading(false);
     }
   };
 
@@ -181,45 +191,25 @@ export const AuthSheet: React.FC<AuthSheetProps> = ({
           </Surface>
         )}
 
-        {isNative && mode === 'login' && (
-          <Surface variant="inset" padding="sm" className="space-y-1.5">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--primary)]">
-              <KeyRound className="w-4 h-4 shrink-0" />
-              <span>دخول مباشر داخل التطبيق</span>
-            </div>
-            <p className="text-xs text-[var(--ink-2)] leading-relaxed">
-              أدخل بريدك الإلكتروني وكلمة المرور للدخول فورًا داخل التطبيق دون فتح المتصفح. وإن كان حسابك مرتبطًا بـ Google سابقًا، اضغط{' '}
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('reset');
-                  setErrorMsg('');
-                  setInfoMsg('');
-                }}
-                className="font-semibold text-[var(--primary)] underline cursor-pointer"
-              >
-                تعيين كلمة مرور لحسابك
-              </button>
-              .
-            </p>
-          </Surface>
-        )}
-
         {mode !== 'reset' && (
           <>
             <button
               type="button"
               onClick={handleGoogleSignIn}
               disabled={loading}
-              className="w-full min-h-[48px] flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-md border border-[var(--line-strong)] bg-[var(--surface-2)] text-[var(--ink)] text-sm font-semibold transition cursor-pointer disabled:opacity-60"
+              className="w-full min-h-[48px] flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-md border border-[var(--line-strong)] bg-[var(--surface)] text-[var(--ink)] text-sm font-semibold shadow-[var(--shadow-sm)] transition hover:bg-[var(--surface-2)] cursor-pointer disabled:opacity-60"
             >
-              <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-              </svg>
-              <span>المتابعة باستخدام Google</span>
+              {googleLoading ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[var(--primary)] shrink-0" />
+              ) : (
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                </svg>
+              )}
+              <span>{googleLoading ? 'جاري فتح حسابات Google...' : 'المتابعة باستخدام Google'}</span>
             </button>
 
             <div className="flex items-center gap-3">

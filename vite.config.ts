@@ -5,6 +5,153 @@ import path from 'node:path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+/** Unwrap CSS @layer blocks in emitted order so older Android WebViews (Chrome < 99) apply Tailwind v4 styles. */
+function unwrapCssLayers(input: string): string {
+  let out = '';
+  let i = 0;
+  const len = input.length;
+
+  while (i < len) {
+    const ch = input[i];
+
+    // Preserve comments verbatim
+    if (ch === '/' && input[i + 1] === '*') {
+      const end = input.indexOf('*/', i + 2);
+      if (end === -1) {
+        out += input.slice(i);
+        break;
+      }
+      out += input.slice(i, end + 2);
+      i = end + 2;
+      continue;
+    }
+
+    // Preserve quoted strings verbatim
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      let j = i + 1;
+      while (j < len) {
+        if (input[j] === '\\') {
+          j += 2;
+          continue;
+        }
+        if (input[j] === quote) {
+          j += 1;
+          break;
+        }
+        j += 1;
+      }
+      out += input.slice(i, j);
+      i = j;
+      continue;
+    }
+
+    // Match @layer at-rule boundary
+    if (ch === '@' && input.slice(i, i + 6).toLowerCase() === '@layer') {
+      const next = input[i + 6];
+      if (next === ' ' || next === '\t' || next === '\n' || next === '\r' || next === '{' || next === ';') {
+        let j = i + 6;
+        while (j < len && input[j] !== '{' && input[j] !== ';') {
+          if (input[j] === '/' && input[j + 1] === '*') {
+            const end = input.indexOf('*/', j + 2);
+            j = end === -1 ? len : end + 2;
+            continue;
+          }
+          j += 1;
+        }
+        if (j >= len) break;
+        if (input[j] === ';') {
+          // Drop bare @layer order statement (e.g. `@layer components;`)
+          i = j + 1;
+          continue;
+        }
+        // Scan matching closing brace for `@layer ... { ... }`
+        let depth = 1;
+        let k = j + 1;
+        while (k < len && depth > 0) {
+          const c = input[k];
+          if (c === '/' && input[k + 1] === '*') {
+            const end = input.indexOf('*/', k + 2);
+            k = end === -1 ? len : end + 2;
+            continue;
+          }
+          if (c === '"' || c === "'") {
+            const q = c;
+            k += 1;
+            while (k < len) {
+              if (input[k] === '\\') {
+                k += 2;
+                continue;
+              }
+              if (input[k] === q) {
+                k += 1;
+                break;
+              }
+              k += 1;
+            }
+            continue;
+          }
+          if (c === '{') depth += 1;
+          else if (c === '}') depth -= 1;
+          k += 1;
+        }
+        const inner = input.slice(j + 1, k - 1);
+        out += unwrapCssLayers(inner);
+        i = k;
+        continue;
+      }
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  return out;
+}
+
+function isSingleCssValue(value: string): boolean {
+  let depth = 0;
+  const trimmed = value.trim();
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const c = trimmed[i];
+    if (c === '(') depth += 1;
+    else if (c === ')' && depth > 0) depth -= 1;
+    else if (depth === 0 && (c === ' ' || c === '\t' || c === '\n' || c === '\r')) {
+      return false;
+    }
+  }
+  return trimmed.length > 0;
+}
+
+/** Add non-breaking CSS fallbacks before modern declarations for older WebViews (Chrome 64–110 / Safari 12–15). */
+function addLegacyCssFallbacks(css: string): string {
+  const unwrapped = unwrapCssLayers(css);
+  return unwrapped.replace(/([;{])([a-z-]+)\s*:\s*([^;{}]+)/gi, (full, sep: string, propRaw: string, valRaw: string) => {
+    const prop = propRaw.toLowerCase();
+    const val = valRaw.trim();
+    const fallbacks: string[] = [];
+
+    if (/\d+(?:\.\d+)?dvh\b/i.test(val)) {
+      fallbacks.push(`${prop}:${val.replace(/(\d+(?:\.\d+)?)dvh\b/gi, '$1vh')}`);
+    }
+
+    if (prop === 'padding-inline' && isSingleCssValue(val)) {
+      fallbacks.push(`padding-left:${val}`, `padding-right:${val}`);
+    } else if (prop === 'margin-inline' && isSingleCssValue(val)) {
+      fallbacks.push(`margin-left:${val}`, `margin-right:${val}`);
+    } else if (prop === 'inset-inline' && isSingleCssValue(val)) {
+      fallbacks.push(`left:${val}`, `right:${val}`);
+    } else if (prop === 'inset' && isSingleCssValue(val)) {
+      fallbacks.push(`top:${val}`, `right:${val}`, `bottom:${val}`, `left:${val}`);
+    } else if (prop === 'backdrop-filter') {
+      fallbacks.push(`-webkit-backdrop-filter:${val}`);
+    }
+
+    if (fallbacks.length === 0) return full;
+    return `${sep}${fallbacks.join(';')};${propRaw}:${valRaw}`;
+  });
+}
+
 export default defineConfig(() => {
   const rawBase = process.env.VITE_BASE_PATH || '/';
   const basePath = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
@@ -15,6 +162,18 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'sakina-legacy-webview-css',
+        enforce: 'post',
+        generateBundle(_options, bundle) {
+          for (const asset of Object.values(bundle)) {
+            if (asset.type === 'asset' && asset.fileName.endsWith('.css')) {
+              const source = typeof asset.source === 'string' ? asset.source : Buffer.from(asset.source).toString('utf8');
+              asset.source = addLegacyCssFallbacks(source);
+            }
+          }
+        },
+      },
       VitePWA({
         registerType: 'autoUpdate',
         injectRegister: false,
@@ -62,9 +221,9 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['email-templates/**', 'uploads/**'],
+          globIgnores: ['email-templates/**', 'uploads/**', 'download.html'],
           navigateFallback: `${basePath}index.html`,
-          navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//, /^\/download\.html$/],
           runtimeCaching: [
             {
               urlPattern: /\.(?:mp3|m4a|ogg|opus|wav)(?:\?.*)?$/i,
