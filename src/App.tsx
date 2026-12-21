@@ -23,6 +23,10 @@ import {
 import { pullAndMergeUserCloudData, pushUserCloudData } from './services/userSync';
 import { AUDIO_CACHE_UPDATED_EVENT, getCachedAudioUrl } from './services/audioCache';
 import { downloadManager } from './services/downloadManager';
+import {
+  isFirestoreAudioUrl,
+  resolvePlayableFirestoreAudioUrl,
+} from './services/firestoreAudioStore';
 import { fetchRecitationsVersionManifest } from './services/mediaUpload';
 import {
   dismissRecitationUpdates,
@@ -533,22 +537,57 @@ function AppContent() {
       };
     }
 
-    getCachedAudioUrl(currentRecitation.audioUrl).then((url) => {
-      if (!active) {
-        if (url.startsWith('blob:')) URL.revokeObjectURL(url);
-        return;
-      }
-      if (url.startsWith('blob:')) objUrlToRevoke = url;
-      setResolvedAudioUrl(url);
-      setDurationSec(currentRecitation.duration || 0);
-      const shouldAutoPlay = pendingAutoPlayRef.current;
-      pendingAutoPlayRef.current = false;
-      audioEngine.loadTrack(url, {
-        autoPlay: shouldAutoPlay,
-        durationHintSec: currentRecitation.duration || 0,
-        fallbackUrl: url !== currentRecitation.audioUrl ? currentRecitation.audioUrl : undefined,
+    if (isFirestoreAudioUrl(currentRecitation.audioUrl)) {
+      resolvePlayableFirestoreAudioUrl(currentRecitation.audioUrl, {
+        chunkCount: currentRecitation.audioChunkCount,
+        mimeType: currentRecitation.audioMimeType,
+      })
+        .then((url) => {
+          if (!active) return;
+          // Note: memory blob URLs are managed & evicted by firestoreAudioStore
+          setResolvedAudioUrl(url);
+          setDurationSec(currentRecitation.duration || 0);
+          const shouldAutoPlay = pendingAutoPlayRef.current;
+          pendingAutoPlayRef.current = false;
+          audioEngine.loadTrack(url, {
+            autoPlay: shouldAutoPlay,
+            durationHintSec: currentRecitation.duration || 0,
+          });
+        })
+        .catch(() => {
+          if (!active) return;
+          setResolvedAudioUrl('');
+          setIsPlaying(false);
+          showToast('تعذّر تحميل ملف التلاوة من السحابة. تحقق من الاتصال وحاول مجددًا.', 'danger');
+        });
+
+      return () => {
+        active = false;
+      };
+    }
+
+    getCachedAudioUrl(currentRecitation.audioUrl)
+      .then((url) => {
+        if (!active) {
+          if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+          return;
+        }
+        if (url.startsWith('blob:')) objUrlToRevoke = url;
+        setResolvedAudioUrl(url);
+        setDurationSec(currentRecitation.duration || 0);
+        const shouldAutoPlay = pendingAutoPlayRef.current;
+        pendingAutoPlayRef.current = false;
+        audioEngine.loadTrack(url, {
+          autoPlay: shouldAutoPlay,
+          durationHintSec: currentRecitation.duration || 0,
+          fallbackUrl: url !== currentRecitation.audioUrl ? currentRecitation.audioUrl : undefined,
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setResolvedAudioUrl('');
+        setIsPlaying(false);
       });
-    });
 
     return () => {
       active = false;
@@ -557,12 +596,15 @@ function AppContent() {
   }, [
     currentRecitation?.id,
     currentRecitation?.audioUrl,
+    currentRecitation?.audioChunkCount,
+    currentRecitation?.audioMimeType,
     currentRecitation?.duration,
     isOffline,
     setResolvedAudioUrl,
     setIsPlaying,
     setDurationSec,
     clearAbLoop,
+    showToast,
   ]);
 
   // Sync playbackRate, volume, A-B loop & timing config to engines outside React
@@ -894,7 +936,7 @@ function AppContent() {
       } else if (autoPlay) {
         if (resolvedAudioUrl) {
           void audioEngine.play();
-        } else if (targetRec?.audioUrl) {
+        } else if (targetRec?.audioUrl && !isFirestoreAudioUrl(targetRec.audioUrl)) {
           audioEngine.loadTrack(targetRec.audioUrl, {
             autoPlay: true,
             durationHintSec: targetRec.duration || 0,

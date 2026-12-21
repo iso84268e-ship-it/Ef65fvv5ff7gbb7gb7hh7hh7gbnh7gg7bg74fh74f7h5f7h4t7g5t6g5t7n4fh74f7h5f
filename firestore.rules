@@ -78,6 +78,17 @@ service cloud.firestore {
       allow write: if isOwner() && docId == 'maker' && request.resource.data.makerTitle is string && request.resource.data.makerTitle.size() <= 120 && request.resource.data.makerName is string && request.resource.data.makerName.size() <= 120;
     }
 
+    function isValidAudioChunk(data) {
+      return data.keys().hasAll(['index', 'data', 'size'])
+        && data.keys().hasOnly(['index', 'data', 'size', 'version', 'mimeType', 'createdAt'])
+        && data.index is int && data.index >= 0 && data.index < 500
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 850000
+        && data.size is int && data.size >= 1 && data.size <= 600000
+        && (!('version' in data) || (data.version is int && data.version >= 0))
+        && (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 100))
+        && (!('createdAt' in data) || data.createdAt is number);
+    }
+
     match /recitations/{recitationId} {
       allow read: if true;
       allow create: if isOwnerOrReader() && isValidRecitation(request.resource.data);
@@ -87,6 +98,12 @@ service cloud.firestore {
       match /timings/{versionId} {
         allow read: if true;
         allow write: if isOwnerOrReader() && (request.resource.data.version == 2 || request.resource.data.version == 3) && request.resource.data.segments is list && request.resource.data.segments.size() <= 1200;
+      }
+
+      match /audioChunks/{chunkId} {
+        allow read: if true;
+        allow create, update: if isOwnerOrReader() && isValidId(recitationId) && isValidId(chunkId) && isValidAudioChunk(request.resource.data);
+        allow delete: if isOwnerOrReader() && isValidId(recitationId) && isValidId(chunkId);
       }
     }
 

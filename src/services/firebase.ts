@@ -54,7 +54,7 @@ import { DEFAULT_ADHAN_VOICES, mergeAdhanVoices } from '../data/adhanVoices';
 import { getShareableAppUrl, isNativePlatform } from '../platform';
 import { migrateLegacyTimings } from '../utils/quranSync';
 
-const app = initializeApp(firebaseConfig);
+export const app = initializeApp(firebaseConfig);
 
 const configuredRecaptchaKey = (
   import.meta.env.VITE_RECAPTCHA_SITE_KEY ||

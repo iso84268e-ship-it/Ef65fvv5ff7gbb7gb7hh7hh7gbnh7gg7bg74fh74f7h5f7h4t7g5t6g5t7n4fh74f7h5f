@@ -1,5 +1,14 @@
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
+import {
+  fetchFirestoreAudioBlob,
+  getFirestoreAudioCachedBytes,
+  idbClearAllFirestoreAudio,
+  isFirestoreAudioCached,
+  isFirestoreAudioUrl,
+  removeCachedFirestoreAudioByUrl,
+  resolvePlayableFirestoreAudioUrl,
+} from './firestoreAudioStore';
 
 const AUDIO_CACHE_NAME = 'fareed-quran-audio-v2';
 export const AUDIO_CACHE_UPDATED_EVENT = 'fareed-audio-cache-updated';
@@ -27,6 +36,9 @@ function getNativeFilePath(url: string): string {
 
 export async function isAudioCached(url: string): Promise<boolean> {
   if (!url) return false;
+  if (isFirestoreAudioUrl(url)) {
+    return isFirestoreAudioCached(url);
+  }
   if (Capacitor.isNativePlatform()) {
     try {
       await Filesystem.stat({
@@ -54,6 +66,16 @@ export async function cacheAudioFile(
   signal?: AbortSignal
 ): Promise<boolean> {
   if (!url) return false;
+  if (isFirestoreAudioUrl(url)) {
+    try {
+      await fetchFirestoreAudioBlob(url, { onProgress, signal });
+      notifyAudioCacheUpdated();
+      return true;
+    } catch (err) {
+      console.warn('Failed to cache Firestore chunked audio:', err);
+      return false;
+    }
+  }
   try {
     onProgress?.(5);
     const response = await fetch(url, { signal });
@@ -134,6 +156,9 @@ export async function cacheAudioFile(
 
 export async function getCachedAudioUrl(url: string): Promise<string> {
   if (!url) return url;
+  if (isFirestoreAudioUrl(url)) {
+    return resolvePlayableFirestoreAudioUrl(url);
+  }
   if (Capacitor.isNativePlatform()) {
     // Bundled local app assets already live inside the APK/IPA web bundle
     if (/^\/?audio\/recitations\//i.test(url)) {
@@ -179,6 +204,11 @@ export async function getCachedAudioUrl(url: string): Promise<string> {
 
 export async function removeCachedAudio(url: string): Promise<void> {
   if (!url) return;
+  if (isFirestoreAudioUrl(url)) {
+    await removeCachedFirestoreAudioByUrl(url);
+    notifyAudioCacheUpdated();
+    return;
+  }
   if (Capacitor.isNativePlatform()) {
     try {
       await Filesystem.deleteFile({
@@ -212,6 +242,7 @@ export async function getCachedAudioList(urls: string[]): Promise<Record<string,
 }
 
 export async function clearAllCachedAudio(): Promise<void> {
+  await idbClearAllFirestoreAudio().catch(() => {});
   if (Capacitor.isNativePlatform()) {
     try {
       await Filesystem.rmdir({
@@ -232,22 +263,26 @@ export async function clearAllCachedAudio(): Promise<void> {
 }
 
 export async function getCachedStorageBytes(): Promise<number> {
+  const firestoreBytes = await getFirestoreAudioCachedBytes().catch(() => 0);
   if (Capacitor.isNativePlatform()) {
     try {
       const dir = await Filesystem.readdir({
         path: 'recitations',
         directory: Directory.Data,
       });
-      return dir.files.reduce((sum, entry) => sum + Number(entry.size || 0), 0);
+      return (
+        firestoreBytes +
+        dir.files.reduce((sum, entry) => sum + Number(entry.size || 0), 0)
+      );
     } catch {
-      return 0;
+      return firestoreBytes;
     }
   }
   if ('caches' in window) {
     try {
       const cache = await caches.open(AUDIO_CACHE_NAME);
       const keys = await cache.keys();
-      let total = 0;
+      let total = firestoreBytes;
       for (const req of keys) {
         const res = await cache.match(req);
         if (res) {
@@ -257,10 +292,10 @@ export async function getCachedStorageBytes(): Promise<number> {
       }
       return total;
     } catch {
-      return 0;
+      return firestoreBytes;
     }
   }
-  return 0;
+  return firestoreBytes;
 }
 
 function uint8ToBase64(bytes: Uint8Array): string {

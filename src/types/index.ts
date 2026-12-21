@@ -152,6 +152,10 @@ export interface Recitation {
   rewaya: string;
   audioUrl: string;
   storagePath?: string;
+  audioChunkCount?: number;
+  audioTotalBytes?: number;
+  audioMimeType?: string;
+  audioVersion?: number;
   format?: 'mp3' | 'm4a' | 'ogg' | 'opus' | 'wav';
   sha256?: string;
   duration: number; // seconds

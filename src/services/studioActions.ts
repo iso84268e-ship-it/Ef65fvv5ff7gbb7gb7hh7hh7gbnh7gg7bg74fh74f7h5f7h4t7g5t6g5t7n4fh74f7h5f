@@ -19,7 +19,13 @@ import {
   setDoc,
   updateDoc,
 } from './firebase';
-import { deleteMediaFile, uploadMediaFile } from './mediaUpload';
+import { deleteMediaFile } from './mediaUpload';
+import {
+  deleteFirestoreAudioChunks,
+  isFirestoreAudioUrl,
+  uploadRecitationAudioToFirestore,
+  type FirestoreAudioUploadProgress,
+} from './firestoreAudioStore';
 import { QURAN_VERSION, getSurahMeta } from '../data/quranData';
 
 /**
@@ -140,25 +146,44 @@ export async function createStudioRecitation(params: {
   sha256: string;
   timing?: RecitationTiming | null;
   actorUid: string;
-  onProgress?: (pct: number) => void;
+  onProgress?: (pct: number, detail?: FirestoreAudioUploadProgress) => void;
 }): Promise<string> {
   const surahMeta = getSurahMeta(params.surahNumber);
   let audioUrl = (params.directUrl || '').trim();
   let storagePath = '';
+  let audioChunkCount: number | undefined;
+  let audioTotalBytes: number | undefined;
+  let audioMimeType: string | undefined;
+  let audioVersion: number | undefined;
   let duration = resolveVerifiedDurationSec(params.measuredDurationSec);
 
+  // Pre-allocate the Firestore document ID so chunks live directly under recitations/{id}/audioChunks
+  const preallocatedRef = doc(collection(db, 'recitations'));
+  const recitationId = preallocatedRef.id;
+
   if (params.file) {
+    if (!duration && typeof URL !== 'undefined') {
+      const objUrl = URL.createObjectURL(params.file);
+      duration = await probeRemoteAudioDurationSec(objUrl);
+      URL.revokeObjectURL(objUrl);
+    }
     if (!duration) {
       throw new Error(
         'تعذر قراءة مدة الملف الصوتي تلقائيًا. تأكد من سلامة ترميز الملف قبل الرفع.'
       );
     }
-    const uploaded = await uploadMediaFile(params.file, 'recitations', {
+    const uploaded = await uploadRecitationAudioToFirestore({
+      recitationId,
+      file: params.file,
       filename: params.file.name,
-      onProgress: params.onProgress,
+      onProgress: (detail) => params.onProgress?.(detail.percent, detail),
     });
-    storagePath = uploaded.path;
-    audioUrl = uploaded.url;
+    audioUrl = uploaded.audioUrl;
+    storagePath = uploaded.storagePath;
+    audioChunkCount = uploaded.chunkCount;
+    audioTotalBytes = uploaded.totalBytes;
+    audioMimeType = uploaded.mimeType;
+    audioVersion = uploaded.audioVersion;
   } else if (!duration && audioUrl) {
     duration = await probeRemoteAudioDurationSec(audioUrl);
   }
@@ -180,6 +205,10 @@ export async function createStudioRecitation(params: {
     rewaya: params.rewaya.trim() || 'حفص عن عاصم',
     audioUrl,
     storagePath,
+    ...(audioChunkCount ? { audioChunkCount } : {}),
+    ...(audioTotalBytes ? { audioTotalBytes } : {}),
+    ...(audioMimeType ? { audioMimeType } : {}),
+    ...(audioVersion ? { audioVersion } : {}),
     format,
     sha256: params.sha256 || '',
     duration,
@@ -192,10 +221,18 @@ export async function createStudioRecitation(params: {
     updatedAt: now,
   };
 
-  const docRef = await addDoc(collection(db, 'recitations'), payload);
+  try {
+    await setDoc(preallocatedRef, payload);
+  } catch (err) {
+    if (audioChunkCount) {
+      await deleteFirestoreAudioChunks(recitationId).catch(() => {});
+    }
+    throw err;
+  }
+
   if (params.timing && params.timing.segments.length > 0) {
     try {
-      await saveRecitationTimingV2(docRef.id, params.timing, params.actorUid);
+      await saveRecitationTimingV2(recitationId, params.timing, params.actorUid);
     } catch {
       // Non-fatal: recitation itself is already published cleanly
     }
@@ -203,13 +240,13 @@ export async function createStudioRecitation(params: {
   await appendAuditLog({
     actorUid: params.actorUid,
     action: 'UPLOAD_RECITATION',
-    target: `recitations/${docRef.id}`,
-    summary: params.timing?.segments.length
-      ? `رفع تلاوة ${payload.surahName} (${duration} ث) مع مزامنة محلية تلقائية (${params.timing.segments.length} مقطعًا)`
+    target: `recitations/${recitationId}`,
+    summary: audioChunkCount
+      ? `رفع تلاوة ${payload.surahName} مباشرة (${duration} ث · ${audioChunkCount} أجزاء)`
       : `رفع تلاوة ${payload.surahName} (${duration} ث) بالحالة ${params.status}`,
   });
 
-  return docRef.id;
+  return recitationId;
 }
 
 export async function updateRecitationMetadata(params: {
@@ -240,23 +277,40 @@ export async function safeReplaceRecitationAudio(params: {
   waveformPeaks: number[];
   sha256: string;
   actorUid: string;
-  onProgress?: (pct: number) => void;
+  onProgress?: (pct: number, detail?: FirestoreAudioUploadProgress) => void;
 }): Promise<void> {
   const { recitation } = params;
   let nextUrl = (params.directUrl || '').trim();
   let nextStoragePath = '';
+  let nextChunkCount: number | null = null;
+  let nextTotalBytes: number | null = null;
+  let nextMimeType: string | null = null;
+  let nextAudioVersion: number | null = null;
   let duration = resolveVerifiedDurationSec(params.measuredDurationSec);
 
   if (params.file) {
+    if (!duration && typeof URL !== 'undefined') {
+      const objUrl = URL.createObjectURL(params.file);
+      duration = await probeRemoteAudioDurationSec(objUrl);
+      URL.revokeObjectURL(objUrl);
+    }
     if (!duration) {
       throw new Error('تعذر تحديد مدة الملف الصوتي الجديد قبل الرفع. لم يتم الاستبدال.');
     }
-    const uploaded = await uploadMediaFile(params.file, 'recitations', {
+    // Upload new version FIRST so old audio remains playable if upload fails midway
+    const uploaded = await uploadRecitationAudioToFirestore({
+      recitationId: recitation.id,
+      file: params.file,
       filename: params.file.name,
-      onProgress: params.onProgress,
+      version: Date.now(),
+      onProgress: (detail) => params.onProgress?.(detail.percent, detail),
     });
-    nextStoragePath = uploaded.path;
-    nextUrl = uploaded.url;
+    nextUrl = uploaded.audioUrl;
+    nextStoragePath = uploaded.storagePath;
+    nextChunkCount = uploaded.chunkCount;
+    nextTotalBytes = uploaded.totalBytes;
+    nextMimeType = uploaded.mimeType;
+    nextAudioVersion = uploaded.audioVersion;
   } else if (!duration && nextUrl) {
     duration = await probeRemoteAudioDurationSec(nextUrl);
   }
@@ -268,8 +322,27 @@ export async function safeReplaceRecitationAudio(params: {
     throw new Error('تعذر تحديد مدة الملف الصوتي الجديد. لم يتم الاستبدال.');
   }
 
-  // Delete or track old uploaded file before overwriting reference
-  if (recitation.storagePath) {
+  await updateDoc(doc(db, 'recitations', recitation.id), {
+    audioUrl: nextUrl,
+    storagePath: nextStoragePath,
+    audioChunkCount: nextChunkCount || 0,
+    audioTotalBytes: nextTotalBytes || 0,
+    audioMimeType: nextMimeType || '',
+    audioVersion: nextAudioVersion || 0,
+    format: inferAudioFormat(params.file?.name || nextUrl),
+    sha256: params.sha256 || '',
+    duration,
+    durationMs: duration * 1000,
+    waveformPeaks: params.waveformPeaks,
+    updatedAt: Date.now(),
+  });
+
+  // Clean up previous audio chunks or legacy uploads after the doc points to the new audio
+  if (isFirestoreAudioUrl(recitation.audioUrl) || isFirestoreAudioUrl(recitation.storagePath)) {
+    await deleteFirestoreAudioChunks(recitation.id, {
+      keepVersion: nextAudioVersion || undefined,
+    }).catch(() => {});
+  } else if (recitation.storagePath) {
     if (recitation.storagePath.startsWith('uploads/')) {
       await deleteMediaFile(recitation.storagePath).catch(() => {});
     } else {
@@ -283,32 +356,11 @@ export async function safeReplaceRecitationAudio(params: {
     }
   }
 
-  const hasExistingTiming = Boolean(
-    recitation.timing && recitation.timing.segments.length > 0 && recitation.timing.timingMode !== 'none'
-  );
-  const nextTiming = buildStaleTimingAfterReplace(recitation.timing);
-  const nextStatus = hasExistingTiming ? 'needs_review' : recitation.status || 'published';
-
-  await updateDoc(doc(db, 'recitations', recitation.id), {
-    audioUrl: nextUrl,
-    storagePath: nextStoragePath,
-    format: inferAudioFormat(params.file?.name || nextUrl),
-    sha256: params.sha256 || '',
-    duration,
-    durationMs: duration * 1000,
-    waveformPeaks: params.waveformPeaks,
-    status: nextStatus,
-    ...(nextTiming ? { timing: nextTiming } : {}),
-    updatedAt: Date.now(),
-  });
-
   await appendAuditLog({
     actorUid: params.actorUid,
     action: 'REPLACE_RECITATION_AUDIO',
     target: `recitations/${recitation.id}`,
-    summary: hasExistingTiming
-      ? `استبدال صوت ${recitation.surahName} وتحويل التزامن للمراجعة (${duration} ث)`
-      : `استبدال صوت ${recitation.surahName} (${duration} ث)`,
+    summary: `استبدال صوت ${recitation.surahName} (${duration} ث)`,
   });
 }
 
@@ -317,7 +369,9 @@ export async function safeDeleteRecitation(params: {
   actorUid: string;
 }): Promise<void> {
   const { recitation, actorUid } = params;
-  if (recitation.storagePath) {
+  if (isFirestoreAudioUrl(recitation.audioUrl) || isFirestoreAudioUrl(recitation.storagePath)) {
+    await deleteFirestoreAudioChunks(recitation.id).catch(() => {});
+  } else if (recitation.storagePath) {
     if (recitation.storagePath.startsWith('uploads/')) {
       await deleteMediaFile(recitation.storagePath).catch(() => {});
     } else {
@@ -335,7 +389,7 @@ export async function safeDeleteRecitation(params: {
     actorUid,
     action: 'DELETE_RECITATION',
     target: `recitations/${recitation.id}`,
-    summary: `حذف تلاوة ${recitation.surahName} وإدراج ملفها في طابور اليتامى عند اللزوم`,
+    summary: `حذف تلاوة ${recitation.surahName} ومقاطعها الصوتية`,
   });
 }
 

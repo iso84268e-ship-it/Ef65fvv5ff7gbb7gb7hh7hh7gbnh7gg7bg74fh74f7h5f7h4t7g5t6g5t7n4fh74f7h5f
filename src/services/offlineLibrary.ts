@@ -27,6 +27,8 @@ export function isSafeAudioUrl(raw: string): boolean {
   if (!trimmed) return false;
   if (/^https:\/\//i.test(trimmed)) return true;
   if (/^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\//i.test(trimmed)) return true;
+  // Direct chunked Firestore audio (WhatsApp-style free upload)
+  if (/^firestore-audio:\/\/[a-zA-Z0-9_-]{1,128}(?:\/\d+)?$/.test(trimmed)) return true;
   // Relative bundled or direct server-uploaded paths
   if (/^\/?(?:audio\/recitations\/|uploads\/|assets\/)[a-zA-Z0-9._/%-]+$/.test(trimmed)) return true;
   return false;

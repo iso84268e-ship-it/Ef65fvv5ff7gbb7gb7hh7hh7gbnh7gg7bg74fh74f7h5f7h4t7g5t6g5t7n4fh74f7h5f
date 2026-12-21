@@ -4,11 +4,11 @@ import {
   AlertCircle,
   Bell,
   CheckCircle2,
-  Cpu,
   Edit3,
   FileAudio,
   Loader2,
   RefreshCw,
+  Send,
   Sliders,
   Trash2,
   Upload,
@@ -25,6 +25,10 @@ import {
 } from '../services/firebase';
 import { formatMediaUploadError } from '../services/mediaUpload';
 import {
+  isFirestoreAudioUrl,
+  type FirestoreAudioUploadProgress,
+} from '../services/firestoreAudioStore';
+import {
   createStudioRecitation,
   probeRemoteAudioDurationSec,
   resolveVerifiedDurationSec,
@@ -32,12 +36,10 @@ import {
   safeReplaceRecitationAudio,
   updateRecitationMetadata,
 } from '../services/studioActions';
-import { analyzeAudioBlob, computeBlobSha256 } from '../utils/quranSync';
+import { computeBlobSha256 } from '../utils/quranSync';
 import { formatArabicClock, toArabicDigits } from '../utils/arabicNumbers';
 import { ReciterImageEditor } from '../components/ReciterImageEditor';
 import { ContentStudioManager } from '../components/ContentStudioManager';
-import { LocalSyncQueuePanel } from '../components/LocalSyncQueuePanel';
-import { localPreUploadSync, type LocalSyncSnapshot } from '../services/localPreUploadSync';
 import {
   Button,
   EmptyState,
@@ -47,7 +49,6 @@ import {
   Segmented,
   Sheet,
   Surface,
-  Switch,
 } from '../design/ui';
 import { usePlayerStore, useUiStore, useUserDataStore } from '../stores';
 
@@ -69,31 +70,23 @@ export const StudioPage: React.FC = () => {
   const [tab, setTab] = useState<StudioTab>('catalog');
   const [coverageFilter, setCoverageFilter] = useState<CoverageFilter>('all');
 
-  // Upload 4-step wizard state
-  const [wizardStep, setWizardStep] = useState<1 | 2 | 3 | 4>(1);
+  // Direct WhatsApp-style upload state
   const [surahQuery, setSurahQuery] = useState('');
   const [selectedSurah, setSelectedSurah] = useState<number>(1);
   const [rewaya, setRewaya] = useState('حفص عن عاصم');
   const [uploadStatus, setUploadStatus] = useState<'published' | 'needs_review' | 'draft'>('published');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [directAudioUrl, setDirectAudioUrl] = useState('');
+  const [showUrlFallback, setShowUrlFallback] = useState(false);
   const [durationSec, setDurationSec] = useState<number | null>(null);
-  const [waveformPeaks, setWaveformPeaks] = useState<number[]>([]);
   const [sha256, setSha256] = useState('');
   const [analyzingFile, setAnalyzingFile] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [uploadPct, setUploadPct] = useState<number | null>(null);
+  const [uploadPct, setUploadPct] = useState<number>(0);
+  const [uploadDetail, setUploadDetail] = useState<FirestoreAudioUploadProgress | null>(null);
   const [lastUploadedId, setLastUploadedId] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [autoSyncBeforeUpload, setAutoSyncBeforeUpload] = useState(false);
-  const [localSyncSnap, setLocalSyncSnap] = useState<LocalSyncSnapshot>(() =>
-    localPreUploadSync.getSnapshot()
-  );
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    return localPreUploadSync.subscribe(setLocalSyncSnap);
-  }, []);
 
   // Selected recitation sheets (Edit / Replace / Delete)
   const [editTarget, setEditTarget] = useState<Recitation | null>(null);
@@ -105,11 +98,11 @@ export const StudioPage: React.FC = () => {
   const [replaceFile, setReplaceFile] = useState<File | null>(null);
   const [replaceUrl, setReplaceUrl] = useState('');
   const [replaceDurationSec, setReplaceDurationSec] = useState<number | null>(null);
-  const [replacePeaks, setReplacePeaks] = useState<number[]>([]);
   const [replaceSha256, setReplaceSha256] = useState('');
   const [analyzingReplace, setAnalyzingReplace] = useState(false);
   const [replacing, setReplacing] = useState(false);
-  const [replacePct, setReplacePct] = useState<number | null>(null);
+  const [replacePct, setReplacePct] = useState<number>(0);
+  const [replaceDetail, setReplaceDetail] = useState<FirestoreAudioUploadProgress | null>(null);
   const [replaceError, setReplaceError] = useState<string | null>(null);
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -172,19 +165,6 @@ export const StudioPage: React.FC = () => {
     [recitations]
   );
 
-  const unsyncedUploadedRecs = useMemo(
-    () =>
-      recitations.filter(
-        (r) =>
-          !r.isBundled &&
-          (!r.timing ||
-            r.timing.segments.length === 0 ||
-            r.timing.timingMode === 'none' ||
-            r.timing.source === 'auto_estimated')
-      ),
-    [recitations]
-  );
-
   const coverageCells = useMemo(() => {
     return SURAHS_META.map((meta) => {
       const rec = recitationBySurah.get(meta.number) || null;
@@ -218,28 +198,25 @@ export const StudioPage: React.FC = () => {
     );
   }
 
-  const probeAudioFile = async (
+  const formatFileMb = (bytes: number) => {
+    const mb = bytes / (1024 * 1024);
+    return `${toArabicDigits(mb.toFixed(1), settings.digitsMode)} م.ب`;
+  };
+
+  const probeAudioFileFast = async (
     file: File,
-    onDone: (res: { duration: number | null; peaks: number[]; hash: string }) => void
+    onDone: (res: { duration: number | null; hash: string }) => void
   ) => {
-    let peaks: number[] = [];
-    let hash = '';
     let dur: number | null = null;
     try {
-      const [analysis, digest] = await Promise.all([
-        analyzeAudioBlob(file, 120),
-        computeBlobSha256(file),
-      ]);
-      dur = resolveVerifiedDurationSec(analysis.durationMs / 1000);
-      peaks = analysis.waveformPeaks;
-      hash = digest;
-    } catch {
-      hash = await computeBlobSha256(file).catch(() => '');
       const objUrl = URL.createObjectURL(file);
-      dur = await probeRemoteAudioDurationSec(objUrl);
+      dur = resolveVerifiedDurationSec(await probeRemoteAudioDurationSec(objUrl));
       URL.revokeObjectURL(objUrl);
+    } catch {
+      dur = null;
     }
-    onDone({ duration: dur, peaks, hash });
+    const hash = await computeBlobSha256(file).catch(() => '');
+    onDone({ duration: dur, hash });
   };
 
   const handlePickUploadFile = async (file?: File) => {
@@ -247,14 +224,14 @@ export const StudioPage: React.FC = () => {
     setSelectedFile(file);
     setDirectAudioUrl('');
     setUploadError(null);
+    setLastUploadedId(null);
     setAnalyzingFile(true);
-    await probeAudioFile(file, ({ duration, peaks, hash }) => {
+    await probeAudioFileFast(file, ({ duration, hash }) => {
       setDurationSec(duration);
-      setWaveformPeaks(peaks);
       setSha256(hash);
       setAnalyzingFile(false);
       if (!duration) {
-        setUploadError('تعذر قياس مدة الملف الصوتي. تأكد من سلامة ترميز الملف.');
+        setUploadError('تعذر قياس مدة الملف الصوتي. تأكد من سلامة ترميز الملف (MP3 أو M4A أو OGG).');
       }
     });
   };
@@ -275,40 +252,24 @@ export const StudioPage: React.FC = () => {
     }
   };
 
-  const handleResetWizard = () => {
-    setWizardStep(1);
+  const handleResetUpload = () => {
     setSelectedFile(null);
     setDirectAudioUrl('');
+    setShowUrlFallback(false);
     setDurationSec(null);
-    setWaveformPeaks([]);
     setSha256('');
     setUploadError(null);
+    setUploadPct(0);
+    setUploadDetail(null);
     setLastUploadedId(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const handlePublishUpload = async () => {
-    // Route local audio files through the background Local Pre-Upload Sync engine by default
-    if (selectedFile && autoSyncBeforeUpload) {
-      localPreUploadSync.enqueueFiles([selectedFile], {
-        surahNumberOverride: selectedSurah,
-        rewaya,
-        status: uploadStatus,
-        autoUpload: true,
-        actorUid: user.uid,
-        onNotify: (msg, kind) => showToast(msg, kind),
-      });
-      showToast(
-        `بدأت المزامنة المحلية والرفع التلقائي لسورة ${getSurahMeta(selectedSurah).name} في الخلفية.`,
-        'info'
-      );
-      handleResetWizard();
-      return;
-    }
-
     setUploading(true);
     setUploadError(null);
-    setUploadPct(null);
+    setUploadPct(1);
+    setUploadDetail(null);
     try {
       const id = await createStudioRecitation({
         surahNumber: selectedSurah,
@@ -317,18 +278,21 @@ export const StudioPage: React.FC = () => {
         file: selectedFile,
         directUrl: directAudioUrl,
         measuredDurationSec: durationSec,
-        waveformPeaks,
+        waveformPeaks: [],
         sha256,
         actorUid: user.uid,
-        onProgress: setUploadPct,
+        onProgress: (pct, detail) => {
+          setUploadPct(pct);
+          if (detail) setUploadDetail(detail);
+        },
       });
+      setUploadPct(100);
       setLastUploadedId(id);
-      showToast('تم رفع التلاوة وإتاحتها للمستمعين تلقائيًا.', 'success');
+      showToast(`تم رفع سورة ${getSurahMeta(selectedSurah).name} (١٠٠٪) وإتاحتها للمستمعين.`, 'success');
     } catch (err) {
       setUploadError(formatMediaUploadError(err, 'audio'));
     } finally {
       setUploading(false);
-      setUploadPct(null);
     }
   };
 
@@ -363,8 +327,9 @@ export const StudioPage: React.FC = () => {
     setReplaceFile(null);
     setReplaceUrl('');
     setReplaceDurationSec(null);
-    setReplacePeaks([]);
     setReplaceSha256('');
+    setReplacePct(0);
+    setReplaceDetail(null);
     setReplaceError(null);
   };
 
@@ -374,9 +339,8 @@ export const StudioPage: React.FC = () => {
     setReplaceUrl('');
     setReplaceError(null);
     setAnalyzingReplace(true);
-    await probeAudioFile(file, ({ duration, peaks, hash }) => {
+    await probeAudioFileFast(file, ({ duration, hash }) => {
       setReplaceDurationSec(duration);
-      setReplacePeaks(peaks);
       setReplaceSha256(hash);
       setAnalyzingReplace(false);
       if (!duration) {
@@ -389,25 +353,29 @@ export const StudioPage: React.FC = () => {
     if (!replaceTarget) return;
     setReplacing(true);
     setReplaceError(null);
-    setReplacePct(null);
+    setReplacePct(1);
+    setReplaceDetail(null);
     try {
       await safeReplaceRecitationAudio({
         recitation: replaceTarget,
         file: replaceFile,
         directUrl: replaceUrl,
         measuredDurationSec: replaceDurationSec,
-        waveformPeaks: replacePeaks,
+        waveformPeaks: [],
         sha256: replaceSha256,
         actorUid: user.uid,
-        onProgress: setReplacePct,
+        onProgress: (pct, detail) => {
+          setReplacePct(pct);
+          if (detail) setReplaceDetail(detail);
+        },
       });
-      showToast('تم استبدال الملف الصوتي بنجاح.', 'success');
+      setReplacePct(100);
+      showToast(`تم استبدال صوت ${replaceTarget.surahName} بنجاح (١٠٠٪).`, 'success');
       setReplaceTarget(null);
     } catch (err) {
       setReplaceError(formatMediaUploadError(err, 'audio'));
     } finally {
       setReplacing(false);
-      setReplacePct(null);
     }
   };
 
@@ -479,10 +447,10 @@ export const StudioPage: React.FC = () => {
   };
 
   const selectedSurahMeta = getSurahMeta(selectedSurah);
-  const canProceedStep2 = Boolean(
-    (selectedFile || /^https?:\/\/.+/i.test(directAudioUrl.trim())) &&
+  const canSendUpload = Boolean(
+    !uploading &&
       !analyzingFile &&
-      (selectedFile ? Boolean(durationSec) : true)
+      ((selectedFile && Boolean(durationSec)) || /^https?:\/\/.+/i.test(directAudioUrl.trim()))
   );
 
   return (
@@ -520,7 +488,7 @@ export const StudioPage: React.FC = () => {
                 <div className="font-amiri text-xl font-bold text-[var(--gold)]">
                   {toArabicDigits(syncedCount, settings.digitsMode)}
                 </div>
-                <div className="text-xs text-[var(--ink-2)]">متزامنة</div>
+                <div className="text-xs text-[var(--ink-2)]">تزامن يدوي</div>
               </Surface>
               <Surface variant="inset" padding="sm" className="text-center space-y-0.5">
                 <div className="font-amiri text-xl font-bold text-[var(--primary)]">
@@ -529,49 +497,6 @@ export const StudioPage: React.FC = () => {
                 <div className="text-xs text-[var(--ink-2)]">استماع</div>
               </Surface>
             </div>
-
-            {/* Batch background Local Sync action for remaining uploaded recitations */}
-            {unsyncedUploadedRecs.length > 0 && (
-              <Surface variant="default" padding="md" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-[var(--primary)]">
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <Cpu className="w-5 h-5 text-[var(--primary)] shrink-0 mt-0.5" />
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-[var(--ink)]">
-                      {toArabicDigits(unsyncedUploadedRecs.length, settings.digitsMode)} تلاوات مرفوعة بدون تزامن مكتمل
-                    </div>
-                    <p className="text-xs text-[var(--ink-2)] mt-0.5">
-                      شغّل المزامنة المحلية في الخلفية ليتم تحويل الصوت لنص وضبط التوقيتات وحفظها تلقائيًا دون تدخل منك.
-                    </p>
-                  </div>
-                </div>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  icon={<Cpu className="w-4 h-4" />}
-                  onClick={() => {
-                    const queued = localPreUploadSync.enqueueExistingRecitations(
-                      unsyncedUploadedRecs,
-                      {
-                        actorUid: user.uid,
-                        onNotify: (msg, kind) => showToast(msg, kind),
-                      }
-                    );
-                    if (queued.length > 0) {
-                      showToast(
-                        `بدأت مزامنة ${toArabicDigits(queued.length, settings.digitsMode)} تلاوات في الخلفية تلقائيًا.`,
-                        'info'
-                      );
-                    }
-                  }}
-                >
-                  مزامنة الباقي تلقائيًا
-                </Button>
-              </Surface>
-            )}
-
-            {localSyncSnap.jobs.length > 0 && (
-              <LocalSyncQueuePanel showDropzone={false} />
-            )}
 
             {/* 114-Surah Coverage Grid */}
             <Surface variant="default" padding="md" className="space-y-3">
@@ -611,7 +536,7 @@ export const StudioPage: React.FC = () => {
                         if (rec) {
                           openEditSheet(rec);
                         } else {
-                          handleResetWizard();
+                          handleResetUpload();
                           setSelectedSurah(meta.number);
                           setTab('upload');
                         }
@@ -640,9 +565,13 @@ export const StudioPage: React.FC = () => {
                   const synced = Boolean(
                     rec.timing && rec.timing.segments.length > 0 && rec.timing.timingMode !== 'none'
                   );
-                  const statusLabel = rec.isBundled
+                  const sourceLabel = rec.isBundled
                     ? 'مضمّنة بالتطبيق'
-                    : rec.status === 'draft'
+                    : isFirestoreAudioUrl(rec.audioUrl)
+                      ? 'رفع مباشر مجاني'
+                      : 'رابط مباشر';
+                  const statusLabel =
+                    rec.status === 'draft'
                       ? 'مسودة'
                       : rec.status === 'needs_review'
                         ? 'مراجعة'
@@ -654,16 +583,16 @@ export const StudioPage: React.FC = () => {
                     >
                       <div className="min-w-0 flex-1 text-start">
                         <div className="text-sm font-semibold text-[var(--ink)] truncate">
-                          سورة {rec.surahName} · {rec.rewaya}
+                          سورة {rec.surahName.replace(/^سورة\s+/, '')} · {rec.rewaya}
                         </div>
                         <div className="text-xs text-[var(--ink-2)] truncate mt-0.5 tabular-nums">
                           {formatArabicClock(rec.duration, settings.digitsMode)} · {statusLabel} ·{' '}
-                          {synced ? 'متزامنة' : 'بلا تزامن'}
+                          {sourceLabel} · {synced ? 'تزامن يدوي محفوظ' : 'بلا تزامن'}
                         </div>
                       </div>
                       <div className="flex items-center justify-end gap-1 shrink-0 flex-wrap">
                         <IconButton
-                          label="تزامن"
+                          label="ضبط التزامن يدوياً"
                           variant="surface"
                           onClick={() => navigate(`/studio/sync/${rec.id}`)}
                         >
@@ -699,7 +628,7 @@ export const StudioPage: React.FC = () => {
                             variant="secondary"
                             size="sm"
                             onClick={() => {
-                              handleResetWizard();
+                              handleResetUpload();
                               setSelectedSurah(rec.surahNumber);
                               setTab('upload');
                             }}
@@ -718,318 +647,298 @@ export const StudioPage: React.FC = () => {
 
         {tab === 'upload' && (
           <div className="space-y-4 w-full max-w-full min-w-0">
-            <LocalSyncQueuePanel
-              defaultRewaya={rewaya}
-              defaultStatus={uploadStatus}
-              showDropzone={true}
-            />
-
-            <Surface variant="elevated" padding="lg" className="space-y-4 w-full max-w-full min-w-0 overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-              <h2 className="font-amiri text-lg font-bold text-[var(--primary)] min-w-0">
-                رفع تلاوة — الخطوة {toArabicDigits(wizardStep, settings.digitsMode)} من ٤
-              </h2>
-              {wizardStep > 1 && !uploading && (
-                <Button variant="ghost" size="sm" onClick={handleResetWizard}>
-                  إعادة ضبط
-                </Button>
-              )}
-            </div>
-
-            {uploadError && (
-              <Surface
-                variant="default"
-                padding="sm"
-                className="bg-[var(--danger-tint)] border-[var(--danger)] text-[var(--danger)] text-xs font-semibold space-y-2"
-              >
-                <div className="flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span className="leading-relaxed">{uploadError}</span>
-                </div>
-                {wizardStep !== 2 && selectedFile && uploadError.includes('HTTPS') && (
-                  <div className="flex justify-end">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        setSelectedFile(null);
-                        setWizardStep(2);
-                      }}
-                    >
-                      استخدام رابط HTTPS مباشر
-                    </Button>
-                  </div>
-                )}
-              </Surface>
-            )}
-
-            {wizardStep === 1 && (
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--ink-2)] mb-1.5">
-                    ابحث واختر السورة
-                  </label>
-                  <input
-                    type="text"
-                    value={surahQuery}
-                    onChange={(e) => setSurahQuery(e.target.value)}
-                    placeholder="اكتب اسم السورة أو رقمها..."
-                    className="w-full min-h-[44px] px-3 rounded-sm bg-[var(--surface-2)] border border-[var(--line)] text-sm"
-                  />
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-2">
-                    {filteredWizardSurahs.map((s) => {
-                      const active = s.number === selectedSurah;
-                      return (
-                        <button
-                          key={s.number}
-                          type="button"
-                          onClick={() => setSelectedSurah(s.number)}
-                          className={`min-h-[44px] px-3 py-2 rounded-sm border text-xs font-semibold text-start cursor-pointer ${
-                            active
-                              ? 'bg-[var(--primary-tint)] border-[var(--primary)] text-[var(--primary)]'
-                              : 'bg-[var(--surface)] border-[var(--line)] text-[var(--ink)]'
-                          }`}
-                        >
-                          {toArabicDigits(s.number, settings.digitsMode)}. {s.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--ink-2)] mb-1.5">
-                    الرواية
-                  </label>
-                  <input
-                    type="text"
-                    value={rewaya}
-                    onChange={(e) => setRewaya(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-sm bg-[var(--surface-2)] border border-[var(--line)] text-sm"
-                  />
-                </div>
-
-                <Button variant="primary" fullWidth onClick={() => setWizardStep(2)}>
-                  التالي: الملف الصوتي ({selectedSurahMeta.name})
-                </Button>
-              </div>
-            )}
-
-            {wizardStep === 2 && (
-              <div className="space-y-4">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="audio/*,.mp3,.m4a,.ogg,.opus,.wav"
-                  className="hidden"
-                  onChange={(e) => handlePickUploadFile(e.target.files?.[0])}
-                />
-
-                {!selectedFile ? (
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="w-full min-h-[120px] p-4 rounded-md border border-dashed border-[var(--line-strong)] bg-[var(--surface-2)] hover:border-[var(--primary)] flex flex-col items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <Upload className="w-6 h-6 text-[var(--primary)]" />
-                    <span className="text-xs font-semibold text-[var(--primary)]">
-                      اضغط لاختيار ملف صوتي (MP3, M4A, OGG, WAV)
-                    </span>
-                  </button>
-                ) : (
-                  <Surface variant="inset" padding="sm" className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <FileAudio className="w-5 h-5 text-[var(--primary)] shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold truncate">{selectedFile.name}</div>
-                        <div className="text-xs text-[var(--ink-2)]">
-                          {analyzingFile
-                            ? 'جاري تحليل الموجة والمدة...'
-                            : durationSec
-                              ? `المدة المقاسة: ${formatArabicClock(durationSec, settings.digitsMode)}`
-                              : 'تعذر تحديد المدة'}
-                        </div>
-                      </div>
-                    </div>
-                    <IconButton
-                      label="إزالة الملف"
-                      variant="ghost"
-                      onClick={() => {
-                        setSelectedFile(null);
-                        setDurationSec(null);
-                        setWaveformPeaks([]);
-                        setSha256('');
-                      }}
-                    >
-                      <X className="w-4 h-4" />
-                    </IconButton>
-                  </Surface>
-                )}
-
-                <div className="space-y-1.5 min-w-0">
-                  <label className="block text-xs font-semibold text-[var(--ink-2)]">
-                    أو أدخل رابطًا مباشرًا (HTTPS مجاني — مستحسن)
-                  </label>
-                  <div className="flex flex-col sm:flex-row gap-2 min-w-0">
-                    <input
-                      type="url"
-                      value={directAudioUrl}
-                      onChange={(e) => {
-                        setDirectAudioUrl(e.target.value);
-                        setSelectedFile(null);
-                        setDurationSec(null);
-                      }}
-                      placeholder="https://example.com/surah-001.mp3"
-                      dir="ltr"
-                      className="w-full min-w-0 sm:flex-1 min-h-[44px] px-3 rounded-sm bg-[var(--surface-2)] border border-[var(--line)] text-xs"
-                    />
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      loading={analyzingFile}
-                      onClick={handleProbeDirectUrl}
-                    >
-                      فحص المدة
-                    </Button>
-                  </div>
-                  <p className="text-xs text-[var(--ink-2)] leading-relaxed">
-                    يعمل الرابط المباشر فورًا بدون حاجة لتفعيل خطة مدفوعة في التخزين السحابي.
+            <Surface
+              variant="elevated"
+              padding="lg"
+              className="space-y-4 w-full max-w-full min-w-0 overflow-hidden"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                <div className="min-w-0">
+                  <h2 className="font-amiri text-lg font-bold text-[var(--primary)]">
+                    رفع وإرسال سورة مباشرة
+                  </h2>
+                  <p className="text-xs text-[var(--ink-2)] mt-0.5">
+                    رفع فوري سريع مثل رسائل واتساب · مجاني تمامًا بدون حاجة لتفعيل Storage · التزامن يُضبط يدويًا فقط لاحقًا عند رغبتك.
                   </p>
                 </div>
-
-                <div className="grid grid-cols-2 gap-2 min-w-0">
-                  <Button variant="secondary" fullWidth onClick={() => setWizardStep(1)}>
-                    السابق
+                {(selectedFile || directAudioUrl || lastUploadedId) && !uploading && (
+                  <Button variant="ghost" size="sm" onClick={handleResetUpload}>
+                    مسح
                   </Button>
+                )}
+              </div>
+
+              {uploadError && (
+                <Surface
+                  variant="default"
+                  padding="sm"
+                  className="bg-[var(--danger-tint)] border-[var(--danger)] text-[var(--danger)] text-xs font-semibold flex items-start gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span className="leading-relaxed">{uploadError}</span>
+                </Surface>
+              )}
+
+              {lastUploadedId ? (
+                <Surface
+                  variant="inset"
+                  padding="lg"
+                  className="bg-[var(--success-tint)] border-[var(--success)] space-y-3 text-center"
+                >
+                  <CheckCircle2 className="w-8 h-8 text-[var(--success)] mx-auto" />
+                  <div className="text-base font-bold text-[var(--ink)]">
+                    تم رفع ١٠٠٪ من سورة {selectedSurahMeta.name} بنجاح
+                  </div>
+                  <p className="text-xs text-[var(--ink-2)]">
+                    التلاوة متاحة الآن للمستمعين فورًا، ويمكنك تعديلها أو استبدالها أو حذفها في أي وقت.
+                  </p>
+                  <div className="flex flex-wrap justify-center gap-2 pt-1">
+                    <Button
+                      variant="primary"
+                      onClick={() => {
+                        handleResetUpload();
+                        setTab('catalog');
+                      }}
+                    >
+                      عرض في السجل
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      icon={<Sliders className="w-4 h-4" />}
+                      onClick={() => navigate(`/studio/sync/${lastUploadedId}`)}
+                    >
+                      ضبط التزامن يدوياً
+                    </Button>
+                    <Button variant="ghost" onClick={handleResetUpload}>
+                      رفع سورة أخرى
+                    </Button>
+                  </div>
+                </Surface>
+              ) : (
+                <div className="space-y-4">
+                  {/* 1. Pick Surah */}
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label className="text-xs font-semibold text-[var(--ink-2)]">
+                        السورة المختارة
+                      </label>
+                      <span className="text-xs font-bold text-[var(--primary)]">
+                        {toArabicDigits(selectedSurahMeta.number, settings.digitsMode)}. سورة {selectedSurahMeta.name}
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      value={surahQuery}
+                      onChange={(e) => setSurahQuery(e.target.value)}
+                      disabled={uploading}
+                      placeholder="ابحث باسم السورة أو رقمها..."
+                      className="w-full min-h-[44px] px-3 rounded-sm bg-[var(--surface-2)] border border-[var(--line)] text-sm"
+                    />
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-2 max-h-[196px] overflow-y-auto p-0.5">
+                      {filteredWizardSurahs.map((s) => {
+                        const active = s.number === selectedSurah;
+                        return (
+                          <button
+                            key={s.number}
+                            type="button"
+                            disabled={uploading}
+                            onClick={() => setSelectedSurah(s.number)}
+                            className={`min-h-[42px] px-3 py-2 rounded-sm border text-xs font-semibold text-start cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-[var(--primary-tint)] border-[var(--primary)] text-[var(--primary)]'
+                                : 'bg-[var(--surface)] border-[var(--line)] text-[var(--ink)]'
+                            }`}
+                          >
+                            {toArabicDigits(s.number, settings.digitsMode)}. {s.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 2. Pick audio file directly */}
+                  <div className="space-y-2">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="audio/*,.mp3,.m4a,.ogg,.opus,.wav"
+                      className="hidden"
+                      onChange={(e) => handlePickUploadFile(e.target.files?.[0])}
+                    />
+
+                    {!selectedFile ? (
+                      <button
+                        type="button"
+                        disabled={uploading}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="w-full min-h-[116px] p-4 rounded-md border border-dashed border-[var(--line-strong)] bg-[var(--surface-2)] hover:border-[var(--primary)] flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <Upload className="w-6 h-6 text-[var(--primary)]" />
+                        <span className="text-sm font-semibold text-[var(--primary)]">
+                          اختر الملف الصوتي للسورة
+                        </span>
+                        <span className="text-xs text-[var(--ink-2)]">
+                          MP3, M4A, OGG, OPUS, WAV · يُرفع بسرعة على أجزاء متوازية
+                        </span>
+                      </button>
+                    ) : (
+                      <Surface variant="inset" padding="sm" className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <FileAudio className="w-5 h-5 text-[var(--primary)] shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold truncate">{selectedFile.name}</div>
+                            <div className="text-xs text-[var(--ink-2)] tabular-nums">
+                              {formatFileMb(selectedFile.size)} ·{' '}
+                              {analyzingFile
+                                ? 'جاري قراءة المدة...'
+                                : durationSec
+                                  ? formatArabicClock(durationSec, settings.digitsMode)
+                                  : 'تعذر قراءة المدة'}
+                            </div>
+                          </div>
+                        </div>
+                        {!uploading && (
+                          <IconButton
+                            label="إزالة الملف"
+                            variant="ghost"
+                            onClick={() => {
+                              setSelectedFile(null);
+                              setDurationSec(null);
+                              setSha256('');
+                              if (fileInputRef.current) fileInputRef.current.value = '';
+                            }}
+                          >
+                            <X className="w-4 h-4" />
+                          </IconButton>
+                        )}
+                      </Surface>
+                    )}
+
+                    {/* Optional direct HTTPS link toggle */}
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={uploading}
+                        onClick={() => setShowUrlFallback((prev) => !prev)}
+                        className="text-xs text-[var(--ink-2)] hover:text-[var(--primary)] underline cursor-pointer"
+                      >
+                        {showUrlFallback ? 'إخفاء خيار الرابط المباشر' : 'أو إضافة عبر رابط HTTPS خارجي'}
+                      </button>
+                    </div>
+
+                    {showUrlFallback && (
+                      <div className="flex flex-col sm:flex-row gap-2 min-w-0 pt-1">
+                        <input
+                          type="url"
+                          disabled={uploading}
+                          value={directAudioUrl}
+                          onChange={(e) => {
+                            setDirectAudioUrl(e.target.value);
+                            setSelectedFile(null);
+                            setDurationSec(null);
+                          }}
+                          placeholder="https://example.com/surah-001.mp3"
+                          dir="ltr"
+                          className="w-full min-w-0 sm:flex-1 min-h-[44px] px-3 rounded-sm bg-[var(--surface-2)] border border-[var(--line)] text-xs"
+                        />
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          loading={analyzingFile}
+                          disabled={uploading}
+                          onClick={handleProbeDirectUrl}
+                        >
+                          فحص المدة
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 3. Rewaya & Status compact row */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[var(--ink-2)] mb-1">
+                        الرواية
+                      </label>
+                      <input
+                        type="text"
+                        disabled={uploading}
+                        value={rewaya}
+                        onChange={(e) => setRewaya(e.target.value)}
+                        className="w-full min-h-[42px] px-3 rounded-sm bg-[var(--surface-2)] border border-[var(--line)] text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[var(--ink-2)] mb-1">
+                        الحالة
+                      </label>
+                      <Segmented
+                        fullWidth
+                        ariaLabel="حالة النشر"
+                        value={uploadStatus}
+                        onChange={setUploadStatus}
+                        options={[
+                          { value: 'published', label: 'منشورة' },
+                          { value: 'needs_review', label: 'مراجعة' },
+                          { value: 'draft', label: 'مسودة' },
+                        ]}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Live Arabic Percentage Upload Progress */}
+                  {uploading && (
+                    <Surface
+                      variant="inset"
+                      padding="md"
+                      className="border-[var(--primary)] bg-[var(--primary-tint)] space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-sm font-bold text-[var(--primary)]">
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                          <span className="truncate">
+                            تم رفع {toArabicDigits(uploadPct, settings.digitsMode)}٪ من سورة {selectedSurahMeta.name}
+                          </span>
+                        </span>
+                        <span className="tabular-nums shrink-0">
+                          {toArabicDigits(uploadPct, settings.digitsMode)}٪
+                        </span>
+                      </div>
+                      <div className="w-full h-2.5 rounded-sm bg-[var(--surface)] overflow-hidden border border-[var(--line)]">
+                        <div
+                          className="h-full bg-[var(--primary)] transition-all duration-200"
+                          style={{ width: `${Math.min(100, Math.max(2, uploadPct))}%` }}
+                        />
+                      </div>
+                      {uploadDetail && (
+                        <div className="flex items-center justify-between gap-2 text-xs text-[var(--ink-2)] tabular-nums">
+                          <span>
+                            الجزء {toArabicDigits(uploadDetail.uploadedChunks, settings.digitsMode)} من{' '}
+                            {toArabicDigits(uploadDetail.totalChunks, settings.digitsMode)}
+                          </span>
+                          <span>
+                            {formatFileMb(uploadDetail.uploadedBytes)} / {formatFileMb(uploadDetail.totalBytes)}
+                          </span>
+                        </div>
+                      )}
+                    </Surface>
+                  )}
+
+                  {/* Send CTA */}
                   <Button
                     variant="primary"
                     fullWidth
-                    disabled={!canProceedStep2}
-                    onClick={() => setWizardStep(3)}
+                    loading={uploading}
+                    disabled={!canSendUpload}
+                    icon={<Send className="w-4 h-4" />}
+                    onClick={handlePublishUpload}
                   >
-                    التالي
+                    {uploading
+                      ? `تم رفع ${toArabicDigits(uploadPct, settings.digitsMode)}٪ من سورة ${selectedSurahMeta.name}...`
+                      : `رفع وإرسال سورة ${selectedSurahMeta.name}`}
                   </Button>
                 </div>
-              </div>
-            )}
-
-            {wizardStep === 3 && (
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--ink-2)] mb-1.5">
-                    حالة التلاوة عند الحفظ
-                  </label>
-                  <Segmented
-                    fullWidth
-                    ariaLabel="حالة النشر"
-                    value={uploadStatus}
-                    onChange={setUploadStatus}
-                    options={[
-                      { value: 'published', label: 'منشورة' },
-                      { value: 'needs_review', label: 'تحتاج مراجعة' },
-                      { value: 'draft', label: 'مسودة' },
-                    ]}
-                  />
-                </div>
-
-                <Surface variant="inset" padding="md" className="space-y-1.5 text-xs">
-                  <div>السورة: سورة {selectedSurahMeta.name}</div>
-                  <div>الرواية: {rewaya}</div>
-                  <div>
-                    المدة الفعلية:{' '}
-                    {durationSec
-                      ? formatArabicClock(durationSec, settings.digitsMode)
-                      : 'ستُفحص عند النشر'}
-                  </div>
-                  {sha256 && (
-                    <div className="truncate text-[var(--ink-2)]" dir="ltr">
-                      SHA-256: {sha256.slice(0, 20)}...
-                    </div>
-                  )}
-                </Surface>
-
-                <div className="grid grid-cols-2 gap-2 min-w-0">
-                  <Button variant="secondary" fullWidth onClick={() => setWizardStep(2)}>
-                    السابق
-                  </Button>
-                  <Button variant="primary" fullWidth onClick={() => setWizardStep(4)}>
-                    التالي
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {wizardStep === 4 && (
-              <div className="space-y-4">
-                {lastUploadedId ? (
-                  <Surface
-                    variant="inset"
-                    padding="md"
-                    className="bg-[var(--success-tint)] border-[var(--success)] space-y-3 text-center"
-                  >
-                    <CheckCircle2 className="w-7 h-7 text-[var(--success)] mx-auto" />
-                    <div className="text-sm font-semibold text-[var(--ink)]">
-                      تم رفع ونشر سورة {selectedSurahMeta.name} بنجاح
-                    </div>
-                    <div className="flex flex-wrap justify-center gap-2">
-                      <Button
-                        variant="primary"
-                        onClick={() => navigate(`/studio/sync/${lastUploadedId}`)}
-                      >
-                        فتح استوديو التزامن الآن
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        onClick={() => {
-                          handleResetWizard();
-                          setTab('catalog');
-                        }}
-                      >
-                        العودة للخريطة
-                      </Button>
-                    </div>
-                  </Surface>
-                ) : (
-                  <>
-                    {selectedFile && (
-                      <div className="flex items-center justify-between gap-3 rounded-sm bg-[var(--surface-2)] p-3">
-                        <span className="text-xs font-medium text-[var(--ink)]">
-                          محاولة المزامنة المحلية في الخلفية (لن توقف الرفع عند الفشل)
-                        </span>
-                        <Switch
-                          checked={autoSyncBeforeUpload}
-                          onChange={setAutoSyncBeforeUpload}
-                          ariaLabel="محاولة المزامنة المحلية في الخلفية"
-                        />
-                      </div>
-                    )}
-                    <Surface variant="inset" padding="md" className="text-xs text-[var(--ink-2)]">
-                      سيتم رفع الصوت ونشره مباشرة فورًا وتوثيق العملية في سجل التدقيق دون توقف بسبب المزامنة.
-                    </Surface>
-                    <div className="grid grid-cols-2 gap-2 min-w-0">
-                      <Button
-                        variant="secondary"
-                        fullWidth
-                        disabled={uploading}
-                        onClick={() => setWizardStep(3)}
-                      >
-                        السابق
-                      </Button>
-                      <Button
-                        variant="primary"
-                        fullWidth
-                        loading={uploading}
-                        onClick={handlePublishUpload}
-                      >
-                        {uploading && uploadPct !== null
-                          ? `جاري الرفع (${uploadPct}%)`
-                          : 'رفع ونشر'}
-                      </Button>
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
+              )}
             </Surface>
           </div>
         )}
@@ -1215,7 +1124,7 @@ export const StudioPage: React.FC = () => {
       {/* Safe Audio Replace Sheet */}
       <Sheet
         open={Boolean(replaceTarget)}
-        onClose={() => setReplaceTarget(null)}
+        onClose={() => !replacing && setReplaceTarget(null)}
         title={`استبدال صوت ${replaceTarget?.surahName || ''}`}
         footer={
           <Button
@@ -1225,16 +1134,42 @@ export const StudioPage: React.FC = () => {
             disabled={analyzingReplace || (!replaceFile && !/^https?:\/\/.+/i.test(replaceUrl.trim()))}
             onClick={handleConfirmReplace}
           >
-            {replacing && replacePct !== null
-              ? `جاري الاستبدال (${replacePct}%)`
-              : 'تأكيد استبدال الصوت بأمان'}
+            {replacing
+              ? `تم رفع ${toArabicDigits(replacePct, settings.digitsMode)}٪ من ${replaceTarget?.surahName || 'السورة'}...`
+              : 'تأكيد استبدال الصوت'}
           </Button>
         }
       >
         <div className="space-y-4">
           <Surface variant="inset" padding="sm" className="text-xs text-[var(--ink-2)]">
-            عند استبدال الملف الصوتي، يُنقل مسار الملف القديم تلقائيًا إلى طابور اليتامى وتُحوَّل التلاوة لحالة المراجعة إذا كانت تحتوي على توقيتات سابقة.
+            يُرفع الصوت الجديد بالكامل أولًا ثم يُستبدل فورًا دون انقطاع للمستمعين، ويُحذف الملف القديم تلقائيًا لتوفير المساحة.
           </Surface>
+
+          {replacing && (
+            <Surface
+              variant="inset"
+              padding="sm"
+              className="border-[var(--primary)] bg-[var(--primary-tint)] space-y-1.5"
+            >
+              <div className="flex items-center justify-between text-xs font-bold text-[var(--primary)] tabular-nums">
+                <span>
+                  تم رفع {toArabicDigits(replacePct, settings.digitsMode)}٪ من {replaceTarget?.surahName || 'السورة'}
+                </span>
+                {replaceDetail && (
+                  <span>
+                    ({toArabicDigits(replaceDetail.uploadedChunks, settings.digitsMode)} /{' '}
+                    {toArabicDigits(replaceDetail.totalChunks, settings.digitsMode)})
+                  </span>
+                )}
+              </div>
+              <div className="w-full h-2 rounded-sm bg-[var(--surface)] overflow-hidden border border-[var(--line)]">
+                <div
+                  className="h-full bg-[var(--primary)] transition-all duration-200"
+                  style={{ width: `${Math.min(100, Math.max(2, replacePct))}%` }}
+                />
+              </div>
+            </Surface>
+          )}
 
           {replaceError && (
             <Surface
@@ -1317,7 +1252,7 @@ export const StudioPage: React.FC = () => {
         }
       >
         <p className="text-sm text-[var(--ink)] leading-relaxed">
-          هل أنت متأكد من حذف تلاوة <strong>{deleteTarget?.surahName}</strong>؟ سيُدرج مسار التخزين المرتبط في طابور الملفات اليتيمة للمتابعة.
+          هل أنت متأكد من حذف تلاوة <strong>{deleteTarget?.surahName}</strong>؟ سيتم حذف التلاوة ومقاطعها الصوتية بالكامل من قاعدة البيانات.
         </p>
       </Sheet>
     </div>

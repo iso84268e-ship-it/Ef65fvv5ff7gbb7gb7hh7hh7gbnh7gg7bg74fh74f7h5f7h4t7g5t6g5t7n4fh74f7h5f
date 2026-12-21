@@ -37,6 +37,10 @@
         "rewaya": { "type": "string" },
         "audioUrl": { "type": "string" },
         "storagePath": { "type": "string" },
+        "audioChunkCount": { "type": "number" },
+        "audioTotalBytes": { "type": "number" },
+        "audioMimeType": { "type": "string" },
+        "audioVersion": { "type": "number" },
         "format": { "type": "string" },
         "sha256": { "type": "string" },
         "duration": { "type": "number" },
@@ -248,6 +252,20 @@
         "createdAt": { "type": "number" }
       },
       "required": ["userId", "createdAt"]
+    },
+    "RecitationAudioChunk": {
+      "title": "RecitationAudioChunk",
+      "description": "Base64 audio chunk stored directly in Firestore for free-tier direct upload",
+      "type": "object",
+      "properties": {
+        "index": { "type": "number" },
+        "data": { "type": "string", "maxLength": 850000 },
+        "size": { "type": "number" },
+        "version": { "type": "number" },
+        "mimeType": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["index", "data", "size"]
     }
   },
   "firestore": {
@@ -256,6 +274,7 @@
     "/users/{userId}/data/{docId}": { "schema": "UserCloudData", "description": "Synced prefs, bookmarks, and history" },
     "/recitations/{recitationId}": { "schema": "Recitation", "description": "Quran recitations" },
     "/recitations/{recitationId}/timings/{versionId}": { "schema": "RecitationTiming", "description": "Versioned sync timings" },
+    "/recitations/{recitationId}/audioChunks/{chunkId}": { "schema": "RecitationAudioChunk", "description": "Chunked Base64 audio payloads" },
     "/settings/{settingId}": { "schema": "ReciterProfile", "description": "Reciter public profile" },
     "/appConfig/{configId}": { "schema": "AppMakerConfig", "description": "Dynamic maker identity & channels" },
     "/orphans/{orphanId}": { "schema": "OrphanAsset", "description": "Orphaned Storage cleanup queue" },
