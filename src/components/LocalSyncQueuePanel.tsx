@@ -40,7 +40,7 @@ const PHASE_LABEL: Record<LocalSyncJob['phase'], string> = {
   ready: 'جاهز للرفع',
   uploading: 'جاري الرفع والحفظ',
   completed: 'مكتمل',
-  failed: 'يحتاج انتباه',
+  failed: 'تعذّر الرفع',
   cancelled: 'ملغي',
 };
 
@@ -103,7 +103,7 @@ export const LocalSyncQueuePanel: React.FC<LocalSyncQueuePanelProps> = ({
               المزامنة المحلية قبل الرفع
             </h3>
             <p className="text-xs text-[var(--ink-2)] leading-relaxed mt-0.5">
-              تعمل تلقائيًا في الخلفية دون تدخل منك: تقيس المدة الدقيقة، تحلل الموجة ومواضع الوقف محليًا، وتحوّل الصوت لنص عند توفر الاتصال ثم ترفع التلاوة متزامنة جاهزة.
+              تعمل تلقائيًا في الخلفية: ترفع التلاوة فورًا مباشرة، وتضيف المزامنة المحلية عند توفرها دون إيقاف الرفع إذا تعذّرت المزامنة.
             </p>
           </div>
         </div>
@@ -284,12 +284,6 @@ export const LocalSyncQueuePanel: React.FC<LocalSyncQueuePanelProps> = ({
                         المقاطع: {toArabicDigits(job.timing.segments.length, digitsMode)}
                       </span>
                     )}
-                    {job.totalBoundaries > 0 && (
-                      <span>
-                        مطابقة الوقف: {toArabicDigits(job.snappedBoundaries, digitsMode)} /{' '}
-                        {toArabicDigits(job.totalBoundaries, digitsMode)}
-                      </span>
-                    )}
                     {job.usedTranscription && (
                       <span className="font-medium text-[var(--primary)]">تفريغ نصي مؤكد</span>
                     )}
@@ -356,7 +350,7 @@ export const LocalSyncQueuePanel: React.FC<LocalSyncQueuePanelProps> = ({
                         icon={<Upload className="w-3.5 h-3.5" />}
                         onClick={() => void localPreUploadSync.uploadReadyJob(job.id)}
                       >
-                        رفع الآن مع التزامن
+                        رفع الآن مباشرة
                       </Button>
                     )}
                     {isDone && targetId && (

@@ -117,6 +117,34 @@ function createJobId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+async function probeBlobDurationFallback(blob: Blob): Promise<number | null> {
+  if (typeof Audio === 'undefined' || typeof URL === 'undefined') return null;
+  return new Promise((resolve) => {
+    const objUrl = URL.createObjectURL(blob);
+    const audio = new Audio();
+    const timer = window.setTimeout(() => {
+      audio.src = '';
+      URL.revokeObjectURL(objUrl);
+      resolve(null);
+    }, 5000);
+    audio.preload = 'metadata';
+    audio.onloadedmetadata = () => {
+      window.clearTimeout(timer);
+      const dur = resolveVerifiedDurationSec(audio.duration);
+      audio.src = '';
+      URL.revokeObjectURL(objUrl);
+      resolve(dur);
+    };
+    audio.onerror = () => {
+      window.clearTimeout(timer);
+      audio.src = '';
+      URL.revokeObjectURL(objUrl);
+      resolve(null);
+    };
+    audio.src = objUrl;
+  });
+}
+
 /**
  * Decodes an audio Blob via Web Audio API and returns exact durationMs + mono PCM samples.
  */
@@ -489,7 +517,7 @@ class LocalPreUploadSyncManager {
   public async uploadReadyJob(jobId: string): Promise<void> {
     const job = this.jobs.find((j) => j.id === jobId);
     const payload = this.payloads.get(jobId);
-    if (!job || !payload || !job.timing || !job.surahNumber) return;
+    if (!job || !payload || !job.surahNumber) return;
     await this.performPersist(job, payload, job.timing, payload.file);
   }
 
@@ -541,148 +569,187 @@ class LocalPreUploadSyncManager {
       }
       if (this.cancelledIds.has(jobId)) return;
 
-      // Step 2: Measure exact duration + SHA-256 + decode PCM locally
+      // Step 2: Measure duration + SHA-256 + optional local PCM decode (never blocks upload)
       this.updateJob(jobId, {
         phase: 'probing',
         progress: 14,
-        statusText: 'جاري قراءة المدة الدقيقة وبصمة الملف…',
+        statusText: 'جاري قراءة مدة الملف الصوتي وتجهيزه للرفع…',
       });
-      const [decoded, sha256, verses] = await Promise.all([
-        decodeAudioToMonoPcm(audioBlob),
+      const [sha256, verses] = await Promise.all([
         job.sha256 ? Promise.resolve(job.sha256) : computeBlobSha256(audioBlob).catch(() => ''),
         getSurahVerses(job.surahNumber),
       ]);
-      const durationSec = resolveVerifiedDurationSec(decoded.durationMs / 1000);
+
+      let decoded: { samples: Float32Array; sampleRate: number; durationMs: number } | null = null;
+      let durationSec: number | null = null;
+      try {
+        decoded = await decodeAudioToMonoPcm(audioBlob);
+        durationSec = resolveVerifiedDurationSec(decoded.durationMs / 1000);
+      } catch {
+        // Fallback cleanly to HTML audio metadata probe without failing upload
+        durationSec = await probeBlobDurationFallback(audioBlob);
+      }
       if (!durationSec) {
-        throw new Error('تعذر قياس مدة الملف الصوتي بدقة.');
+        durationSec = await probeBlobDurationFallback(audioBlob);
+      }
+      if (!durationSec && job.durationSec) {
+        durationSec = job.durationSec;
       }
       if (this.cancelledIds.has(jobId)) return;
 
+      const durationMs = decoded?.durationMs ?? (durationSec ? durationSec * 1000 : null);
       this.updateJob(jobId, {
         durationSec,
-        durationMs: decoded.durationMs,
+        durationMs,
         sha256,
-        phase: 'analyzing',
-        progress: 28,
-        statusText: 'جاري تحليل الموجة الصوتية ومواضع الوقف محليًا في الخلفية…',
       });
 
-      // Step 3: Off-thread Web Worker adaptive RMS valley detection & monotonic DP alignment
-      const localRes = await this.runLocalAlignmentOffThread({
-        recitationId: job.recitationId || job.id,
-        surahNumber: job.surahNumber,
-        samples: decoded.samples,
-        sampleRate: decoded.sampleRate,
-        durationMs: decoded.durationMs,
-        verses,
-        hasBasmalahHeader: surahMeta.hasBasmalahHeader,
-        onProgress: (pct) => {
-          const mapped = 28 + Math.round(pct * 0.32); // 28..60%
-          this.updateJob(jobId, { progress: mapped });
-        },
-      });
-      if (this.cancelledIds.has(jobId)) return;
-
-      let finalTiming: RecitationTiming = localRes.timing;
+      // Step 3 & 4: Optional best-effort local sync + STT — NEVER fails or blocks upload
+      let finalTiming: RecitationTiming | null = null;
+      let waveformPeaks: number[] = job.waveformPeaks || [];
+      let valleysCount = 0;
+      let snappedBoundaries = 0;
+      let totalBoundaries = 0;
       let transcript = '';
       let usedTranscription = false;
 
-      // Step 4: Automatic speech-to-text & forced alignment refinement when online & <= 18MB
-      const canRunAutoStt =
-        job.autoTranscribe &&
-        (typeof navigator === 'undefined' || navigator.onLine) &&
-        audioBlob.size <= MAX_STT_BYTES;
-
-      if (canRunAutoStt) {
+      if (decoded && durationSec) {
         try {
-          const idToken = await auth?.currentUser?.getIdToken().catch(() => '') || '';
-          if (idToken) {
-            this.updateJob(jobId, {
-              phase: 'transcribing',
-              progress: 65,
-              statusText: 'جاري تحويل الصوت لنص ومطابقة الآيات تلقائيًا…',
-            });
+          this.updateJob(jobId, {
+            phase: 'analyzing',
+            progress: 28,
+            statusText: 'جاري محاولة المزامنة المحلية في الخلفية…',
+          });
 
-            const base64Audio = await blobToBase64(audioBlob);
-            const sttRes = await requestGeminiAlignment({
-              idToken,
-              recitationId: job.recitationId || job.id,
-              surahNumber: job.surahNumber,
-              audioBase64: base64Audio,
-              mimeType: audioBlob.type || 'audio/mpeg',
-              verses: verses.map((v) => ({ id: v.id, text: v.text, words: v.words })),
-            });
+          const localRes = await this.runLocalAlignmentOffThread({
+            recitationId: job.recitationId || job.id,
+            surahNumber: job.surahNumber,
+            samples: decoded.samples,
+            sampleRate: decoded.sampleRate,
+            durationMs: decoded.durationMs,
+            verses,
+            hasBasmalahHeader: surahMeta.hasBasmalahHeader,
+            onProgress: (pct) => {
+              const mapped = 28 + Math.round(pct * 0.32); // 28..60%
+              this.updateJob(jobId, { progress: mapped });
+            },
+          });
+          if (this.cancelledIds.has(jobId)) return;
 
-            if (this.cancelledIds.has(jobId)) return;
+          waveformPeaks = localRes.waveformPeaks || [];
+          valleysCount = localRes.valleysMs.length;
+          snappedBoundaries = localRes.snappedBoundaries;
+          totalBoundaries = localRes.totalBoundaries;
+          finalTiming = localRes.timing;
 
-            if (sttRes.aligned && sttRes.timing && sttRes.timing.segments.length > 0) {
-              // Gently snap STT segment boundaries to real local acoustic breath pauses
-              const refined =
-                localRes.valleysMs.length >= 2
-                  ? refineTimingWithSilenceValleys(sttRes.timing, localRes.valleysMs, 650)
-                  : sttRes.timing;
+          // Step 4: Optional speech-to-text refinement when online & <= 18MB
+          const canRunAutoStt =
+            job.autoTranscribe &&
+            (typeof navigator === 'undefined' || navigator.onLine) &&
+            audioBlob.size <= MAX_STT_BYTES;
 
-              // Attach Tajweed word timings inside every ayah segment
-              const withWords: RecitationTiming = {
-                ...refined,
-                timingMode: 'word',
-                segments: refined.segments.map((seg) => {
-                  if (seg.kind !== 'ayah' || !seg.ayahNumber) return seg;
-                  const verse = verses.find((v) => v.id === seg.ayahNumber);
-                  return verse
-                    ? {
-                        ...seg,
-                        words: buildAssistedWordTimings(seg, verse.words, 'auto_aligned', 0.78),
-                      }
-                    : seg;
-                }),
-              };
-              const check = validateRecitationTiming(withWords, verses.length, decoded.durationMs);
-              if (check.valid) {
-                finalTiming = withWords;
-                transcript = sttRes.transcript || '';
-                usedTranscription = true;
+          if (canRunAutoStt) {
+            try {
+              const idToken = (await auth?.currentUser?.getIdToken().catch(() => '')) || '';
+              if (idToken) {
+                this.updateJob(jobId, {
+                  phase: 'transcribing',
+                  progress: 65,
+                  statusText: 'جاري تحسين المزامنة تلقائيًا…',
+                });
+
+                const base64Audio = await blobToBase64(audioBlob);
+                const sttRes = await requestGeminiAlignment({
+                  idToken,
+                  recitationId: job.recitationId || job.id,
+                  surahNumber: job.surahNumber,
+                  audioBase64: base64Audio,
+                  mimeType: audioBlob.type || 'audio/mpeg',
+                  verses: verses.map((v) => ({ id: v.id, text: v.text, words: v.words })),
+                });
+
+                if (this.cancelledIds.has(jobId)) return;
+
+                if (sttRes.aligned && sttRes.timing && sttRes.timing.segments.length > 0) {
+                  const refined =
+                    localRes.valleysMs.length >= 2
+                      ? refineTimingWithSilenceValleys(sttRes.timing, localRes.valleysMs, 650)
+                      : sttRes.timing;
+
+                  const withWords: RecitationTiming = {
+                    ...refined,
+                    timingMode: 'word',
+                    segments: refined.segments.map((seg) => {
+                      if (seg.kind !== 'ayah' || !seg.ayahNumber) return seg;
+                      const verse = verses.find((v) => v.id === seg.ayahNumber);
+                      return verse
+                        ? {
+                            ...seg,
+                            words: buildAssistedWordTimings(seg, verse.words, 'auto_aligned', 0.78),
+                          }
+                        : seg;
+                    }),
+                  };
+                  const check = validateRecitationTiming(withWords, verses.length, decoded.durationMs);
+                  if (check.valid) {
+                    finalTiming = withWords;
+                    transcript = sttRes.transcript || '';
+                    usedTranscription = true;
+                  }
+                }
               }
+            } catch {
+              // Ignore STT errors — continue cleanly
+            }
+          }
+
+          if (this.cancelledIds.has(jobId)) return;
+
+          // Only attach timing if valid; otherwise upload the audio cleanly without timing
+          if (finalTiming) {
+            const validation = validateRecitationTiming(finalTiming, verses.length, decoded.durationMs);
+            if (!validation.valid) {
+              finalTiming = null;
             }
           }
         } catch {
-          // Gracefully keep local acoustic alignment if offline or STT unavailable
+          // Ignore any alignment failure and proceed directly to uploading the audio
+          finalTiming = null;
         }
       }
 
       if (this.cancelledIds.has(jobId)) return;
 
-      // Step 5: Validate final timing strictly before persisting
       this.updateJob(jobId, {
-        phase: 'validating',
-        progress: 82,
-        waveformPeaks: localRes.waveformPeaks,
-        valleysCount: localRes.valleysMs.length,
-        snappedBoundaries: localRes.snappedBoundaries,
-        totalBoundaries: localRes.totalBoundaries,
+        waveformPeaks,
+        valleysCount,
+        snappedBoundaries,
+        totalBoundaries,
         transcript,
         usedTranscription,
         timing: finalTiming,
-        statusText: 'جاري التحقق من سلامة المزامنة وعدم تداخل الآيات…',
       });
 
-      const validation = validateRecitationTiming(finalTiming, verses.length, decoded.durationMs);
-      if (!validation.valid) {
-        throw new Error(validation.errors[0]?.message || 'فشل التحقق من سلامة التوقيتات المستخرجة.');
-      }
-
-      // Step 6: Auto-upload / save OR park as ready
+      // Step 5: Always upload / save immediately regardless of whether sync succeeded
       if (job.autoUpload) {
-        await this.performPersist(job, payload, finalTiming, payload.file, localRes.waveformPeaks, durationSec, sha256);
+        await this.performPersist(
+          job,
+          payload,
+          finalTiming,
+          payload.file,
+          waveformPeaks,
+          durationSec,
+          sha256
+        );
       } else {
         this.updateJob(jobId, {
           phase: 'ready',
           progress: 100,
-          statusText: usedTranscription
-            ? `جاهز للرفع — تفريغ نصي + مطابقة ${finalTiming.segments.length} مقطعًا`
-            : `جاهز للرفع — محاذاة صوتية محلية (${finalTiming.segments.length} مقطعًا)`,
+          statusText: finalTiming
+            ? `جاهز للرفع — مع المزامنة (${finalTiming.segments.length} مقطعًا)`
+            : 'جاهز للرفع المباشر فورًا',
         });
-        payload.onNotify?.(`اكتملت المزامنة المحلية لسورة ${surahMeta.name} — جاهزة للرفع.`, 'success');
+        payload.onNotify?.(`تجهّزت سورة ${surahMeta.name} — جاهزة للرفع.`, 'success');
       }
     } catch (err) {
       if (this.cancelledIds.has(jobId)) return;
@@ -692,14 +759,14 @@ class LocalPreUploadSyncManager {
         error: msg,
         statusText: msg,
       });
-      payload.onNotify?.(`تعذرت مزامنة ${job.surahName}: ${msg}`, 'warning');
+      payload.onNotify?.(`تعذر رفع ${job.surahName}: ${msg}`, 'warning');
     }
   }
 
   private async performPersist(
     job: LocalSyncJob,
     payload: JobInternalPayload,
-    timing: RecitationTiming,
+    timing: RecitationTiming | null,
     file?: File,
     waveformPeaksOverride?: number[],
     durationSecOverride?: number | null,
@@ -714,17 +781,25 @@ class LocalPreUploadSyncManager {
       statusText:
         job.mode === 'existing'
           ? 'جاري حفظ التزامن التلقائي في السحابة…'
-          : 'جاري رفع الصوت والتزامن تلقائيًا…',
+          : 'جاري رفع التلاوة مباشرة…',
     });
 
     if (job.mode === 'existing' && job.recitationId) {
-      await saveRecitationTimingV2(job.recitationId, timing, payload.actorUid);
-      this.updateJob(job.id, {
-        phase: 'completed',
-        progress: 100,
-        statusText: `تم حفظ التزامن التلقائي (${timing.segments.length} مقطعًا)`,
-      });
-      payload.onNotify?.(`تمت مزامنة سورة ${surahMeta.name} وحفظها تلقائيًا.`, 'success');
+      if (timing && timing.segments.length > 0) {
+        await saveRecitationTimingV2(job.recitationId, timing, payload.actorUid);
+        this.updateJob(job.id, {
+          phase: 'completed',
+          progress: 100,
+          statusText: `تم حفظ التزامن التلقائي (${timing.segments.length} مقطعًا)`,
+        });
+        payload.onNotify?.(`تمت مزامنة سورة ${surahMeta.name} وحفظها تلقائيًا.`, 'success');
+      } else {
+        this.updateJob(job.id, {
+          phase: 'completed',
+          progress: 100,
+          statusText: 'التلاوة مرفوعة ومتاحة — لم تتوفر مزامنة آلية مطابقة لهذه السورة.',
+        });
+      }
       return;
     }
 
@@ -736,13 +811,13 @@ class LocalPreUploadSyncManager {
       measuredDurationSec: durationSecOverride ?? job.durationSec,
       waveformPeaks: waveformPeaksOverride ?? job.waveformPeaks,
       sha256: sha256Override ?? job.sha256,
-      timing,
+      timing: timing ?? undefined,
       actorUid: payload.actorUid,
       onProgress: (pct) => {
         const mapped = 85 + Math.round(pct * 0.14); // 85..99%
         this.updateJob(job.id, {
           progress: mapped,
-          statusText: `جاري رفع ${surahMeta.name} مع التزامن (${pct}%)…`,
+          statusText: `جاري رفع ${surahMeta.name} (${pct}%)…`,
         });
       },
     });
@@ -751,9 +826,16 @@ class LocalPreUploadSyncManager {
       phase: 'completed',
       progress: 100,
       uploadedRecitationId: uploadedId,
-      statusText: `تم الرفع والمزامنة بنجاح (${timing.segments.length} مقطعًا)`,
+      statusText: timing?.segments.length
+        ? `تم الرفع والمزامنة بنجاح (${timing.segments.length} مقطعًا)`
+        : 'تم رفع التلاوة مباشرة بنجاح',
     });
-    payload.onNotify?.(`تمت مزامنة ورفع سورة ${surahMeta.name} تلقائيًا بالكامل.`, 'success');
+    payload.onNotify?.(
+      timing?.segments.length
+        ? `تم رفع ومزامنة سورة ${surahMeta.name} بنجاح.`
+        : `تم رفع سورة ${surahMeta.name} بنجاح.`,
+      'success'
+    );
   }
 }
 

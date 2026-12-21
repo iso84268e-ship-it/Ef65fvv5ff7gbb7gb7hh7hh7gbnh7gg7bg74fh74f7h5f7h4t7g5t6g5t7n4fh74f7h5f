@@ -118,11 +118,14 @@ export async function uploadMediaFile(
     };
 
     xhr.onload = () => {
+      const rawText = xhr.responseText || '';
       let json: { error?: string } & Partial<MediaUploadResult> = {};
+      let parsedOk = false;
       try {
-        json = JSON.parse(xhr.responseText || '{}');
+        json = JSON.parse(rawText || '{}');
+        parsedOk = true;
       } catch {
-        // ignore JSON parse errors
+        parsedOk = false;
       }
       if (xhr.status >= 200 && xhr.status < 300 && json.url && json.path) {
         opts?.onProgress?.(100);
@@ -139,6 +142,12 @@ export async function uploadMediaFile(
           contentType: json.contentType || file.type || 'application/octet-stream',
           sha256: json.sha256 || '',
         });
+      } else if (xhr.status >= 200 && xhr.status < 300 && (!parsedOk || /<!doctype|<html/i.test(rawText))) {
+        reject(
+          new Error(
+            'خادم رفع الملفات (/api/media/upload) غير متاح على هذه النسخة الثابتة. ارفع التلاوة من رابط التطبيق على الخادم الرئيسي أو عبر رابط صوتي مباشر (HTTPS).'
+          )
+        );
       } else {
         reject(new Error(json.error || `فشل الرفع (${xhr.status})`));
       }

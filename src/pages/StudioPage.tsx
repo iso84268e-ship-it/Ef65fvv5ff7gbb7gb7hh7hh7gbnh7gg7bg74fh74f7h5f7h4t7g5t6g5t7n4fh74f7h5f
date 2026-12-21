@@ -85,7 +85,7 @@ export const StudioPage: React.FC = () => {
   const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [lastUploadedId, setLastUploadedId] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [autoSyncBeforeUpload, setAutoSyncBeforeUpload] = useState(true);
+  const [autoSyncBeforeUpload, setAutoSyncBeforeUpload] = useState(false);
   const [localSyncSnap, setLocalSyncSnap] = useState<LocalSyncSnapshot>(() =>
     localPreUploadSync.getSnapshot()
   );
@@ -994,17 +994,17 @@ export const StudioPage: React.FC = () => {
                     {selectedFile && (
                       <div className="flex items-center justify-between gap-3 rounded-sm bg-[var(--surface-2)] p-3">
                         <span className="text-xs font-medium text-[var(--ink)]">
-                          تشغيل المزامنة المحلية قبل الرفع تلقائيًا بالخلفية
+                          محاولة المزامنة المحلية في الخلفية (لن توقف الرفع عند الفشل)
                         </span>
                         <Switch
                           checked={autoSyncBeforeUpload}
                           onChange={setAutoSyncBeforeUpload}
-                          ariaLabel="تشغيل المزامنة المحلية قبل الرفع تلقائيًا بالخلفية"
+                          ariaLabel="محاولة المزامنة المحلية في الخلفية"
                         />
                       </div>
                     )}
                     <Surface variant="inset" padding="md" className="text-xs text-[var(--ink-2)]">
-                      سيتم رفع الصوت وتوثيق العملية في سجل التدقيق. إذا تعذر تحديد مدة الملف فسيُلغى النشر تلقائيًا حمايةً لجودة التشغيل.
+                      سيتم رفع الصوت ونشره مباشرة فورًا وتوثيق العملية في سجل التدقيق دون توقف بسبب المزامنة.
                     </Surface>
                     <div className="grid grid-cols-2 gap-2 min-w-0">
                       <Button
@@ -1023,9 +1023,7 @@ export const StudioPage: React.FC = () => {
                       >
                         {uploading && uploadPct !== null
                           ? `جاري الرفع (${uploadPct}%)`
-                          : selectedFile && autoSyncBeforeUpload
-                            ? 'مزامنة محلية ثم رفع تلقائي'
-                            : 'رفع ونشر'}
+                          : 'رفع ونشر'}
                       </Button>
                     </div>
                   </>
