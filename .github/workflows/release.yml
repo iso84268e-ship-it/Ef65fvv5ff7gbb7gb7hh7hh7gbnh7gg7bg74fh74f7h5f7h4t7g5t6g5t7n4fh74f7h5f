@@ -17,8 +17,8 @@ jobs:
   web:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - run: |
@@ -26,7 +26,7 @@ jobs:
           npm run verify:quran && npm test && npm run build
           mkdir -p release-files
           (cd dist && zip -r ../release-files/FareedHusseinQuran-web.zip .)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-web
           path: release-files/*
@@ -34,11 +34,11 @@ jobs:
   android:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -154,7 +154,7 @@ jobs:
               echo "$SHA_INFO" | sed 's/^[[:space:]]*/- /'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-android
           path: release-files/FareedHusseinQuran.apk
@@ -187,8 +187,8 @@ jobs:
         run: |
           git config --system core.longpaths true
           try { Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name "LongPathsEnabled" -Value 1 -Type DWord -Force } catch { Write-Warning $_ }
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - if: matrix.platform == 'ubuntu-latest'
@@ -248,7 +248,7 @@ jobs:
             cp "$SRC" release-files/FareedHusseinQuran.AppImage
           fi
           ls -lh release-files/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.label }}
           path: release-files/*
@@ -258,11 +258,11 @@ jobs:
     needs: [web, android, desktop]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: |
             public/download.html
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: all-release-files
           merge-multiple: true
