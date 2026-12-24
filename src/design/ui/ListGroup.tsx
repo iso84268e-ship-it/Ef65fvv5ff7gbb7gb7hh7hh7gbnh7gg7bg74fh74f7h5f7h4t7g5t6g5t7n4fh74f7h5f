@@ -76,6 +76,53 @@ export const ListRow: React.FC<ListRowProps> = ({
     </>
   );
 
+  if (onClick && trailing) {
+    return (
+      <div
+        className={`w-full min-h-[56px] px-4 py-3 flex items-center gap-3 transition-colors duration-150 ${
+          interactive
+            ? 'hover:bg-[var(--surface-2)] active:bg-[var(--primary-tint)]'
+            : 'opacity-55'
+        } ${className}`}
+      >
+        <button
+          type="button"
+          onClick={onClick}
+          disabled={disabled}
+          aria-label={ariaLabel}
+          className={`min-w-0 flex-1 flex items-center gap-3 text-start focus-visible:outline-2 focus-visible:outline-[var(--primary)] focus-visible:outline-offset-2 rounded-sm ${
+            interactive ? 'cursor-pointer' : 'cursor-not-allowed'
+          }`}
+        >
+          {leading && (
+            <span className="shrink-0 flex items-center justify-center text-[var(--primary)]">
+              {leading}
+            </span>
+          )}
+          <span className="min-w-0 flex-1 text-start">
+            <span className="block text-sm font-semibold text-[var(--ink)] truncate">
+              {title}
+            </span>
+            {subtitle && (
+              <span className="block text-xs text-[var(--ink-2)] truncate mt-0.5">
+                {subtitle}
+              </span>
+            )}
+          </span>
+        </button>
+        <div className="shrink-0 flex items-center gap-2 text-xs text-[var(--ink-2)]">
+          {trailing}
+          {showChevron && (
+            <ChevronLeft
+              aria-hidden="true"
+              className="w-4 h-4 text-[var(--ink-2)] shrink-0 pointer-events-none"
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
+
   if (onClick) {
     return (
       <button

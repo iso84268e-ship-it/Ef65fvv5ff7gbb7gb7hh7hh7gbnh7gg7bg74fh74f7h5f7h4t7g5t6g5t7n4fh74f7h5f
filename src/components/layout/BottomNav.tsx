@@ -1,11 +1,12 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { NavLink, useLocation } from 'react-router';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router';
 import { BookOpen, Clock, Compass, Film, Home, Menu } from 'lucide-react';
 import { triggerHaptic } from '../../platform';
-import { buildCradleGlowArc, buildNotchedBarPath } from './navGeometry';
 
 export interface BottomNavProps {
   hapticsEnabled?: boolean;
+  isPlaying?: boolean;
+  hasActiveTrack?: boolean;
 }
 
 export const PRIMARY_NAV_ROUTES = [
@@ -53,151 +54,120 @@ export const PRIMARY_NAV_ROUTES = [
   },
 ] as const;
 
-const BAR_HEIGHT = 66;
-const CORNER_RADIUS = 18;
-const MEDALLION_SIZE = 46; // 23px radius pure circular bezel (no boxy corners)
-const MEDALLION_CENTER_Y = -4; // lifted 4px above the bar top line
-const CRADLE_RADIUS = 29; // uniform 6px transparent moat hugging the circular bezel
-const SHOULDER_SPAN = 40;
-
-const ASTROLABE_TICKS = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
-
 function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-function supportsCssClipPath(): boolean {
-  if (typeof window === 'undefined' || !window.CSS?.supports) return false;
-  return (
-    window.CSS.supports('clip-path', "path('M 0 0 L 1 0')") ||
-    window.CSS.supports('-webkit-clip-path', "path('M 0 0 L 1 0')")
-  );
-}
-
-export const BottomNav: React.FC<BottomNavProps> = ({ hapticsEnabled = true }) => {
+export const BottomNav: React.FC<BottomNavProps> = ({
+  hapticsEnabled = true,
+  isPlaying = false,
+  hasActiveTrack = false,
+}) => {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const isReels = pathname.startsWith('/reels');
 
   const activeIndex = useMemo(() => {
     const idx = PRIMARY_NAV_ROUTES.findIndex((r) => r.match(pathname));
     return idx >= 0 ? idx : 0;
   }, [pathname]);
 
-  const activeRoute = PRIMARY_NAV_ROUTES[activeIndex];
-  const ActiveIcon = activeRoute.Icon;
-
   const navRef = useRef<HTMLElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
   const tabRefs = useRef<Array<HTMLAnchorElement | null>>([]);
-  const clipGlassRef = useRef<HTMLDivElement | null>(null);
-  const svgFillRef = useRef<SVGPathElement | null>(null);
-  const svgStrokeRef = useRef<SVGPathElement | null>(null);
-  const svgGlowRef = useRef<SVGPathElement | null>(null);
-  const medallionRef = useRef<HTMLDivElement | null>(null);
-  const twistRef = useRef<HTMLDivElement | null>(null);
-  const canClipRef = useRef<boolean>(false);
+  const lensRef = useRef<HTMLDivElement | null>(null);
+  const sheenRef = useRef<HTMLDivElement | null>(null);
 
-  const [navWidth, setNavWidth] = useState(0);
-  const targetXRef = useRef(0);
-  const currentXRef = useRef(0);
-  const velocityRef = useRef(0);
-  const twistAngleRef = useRef(0);
-  const prevIndexRef = useRef(activeIndex);
+  const [ready, setReady] = useState(false);
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [scrubIndex, setScrubIndex] = useState<number | null>(null);
+
+  // Spring physics state (strictly physical left:0 coords to survive Tailwind v4 RTL flipping)
+  const targetRef = useRef({ x: 0, w: 0 });
+  const currentRef = useRef({ x: 0, w: 0 });
+  const velRef = useRef({ x: 0, w: 0 });
   const rafRef = useRef<number | null>(null);
-  const lastFrameRef = useRef<number>(0);
-  const barWidthRef = useRef(0);
+  const lastFrameRef = useRef(0);
+  const measuredRef = useRef(false);
 
-  useEffect(() => {
-    canClipRef.current = supportsCssClipPath();
+  // Drag / thumb-scrubbing state
+  const pointerStateRef = useRef<{
+    id: number | null;
+    startX: number;
+    dragging: boolean;
+    lastTabIdx: number;
+  }>({
+    id: null,
+    startX: 0,
+    dragging: false,
+    lastTabIdx: activeIndex,
+  });
+  const suppressClickRef = useRef(false);
+
+  const visualActiveIndex = scrubIndex !== null ? scrubIndex : activeIndex;
+
+  const paintLens = useCallback((x: number, w: number, stretch = 0) => {
+    const el = lensRef.current;
+    if (!el || w <= 0) return;
+    const scaleX = 1 + Math.min(0.085, Math.abs(stretch));
+    const scaleY = 1 - Math.min(0.045, Math.abs(stretch) * 0.48);
+    el.style.width = `${w}px`;
+    el.style.transform = `translate3d(${x}px, 0, 0) scale(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)})`;
   }, []);
 
-  const paintGeometry = (cx: number, width: number, arcLift = 0) => {
-    if (width <= 0) return;
-    const minCx = CRADLE_RADIUS + 1.5;
-    const maxCx = Math.max(minCx, width - CRADLE_RADIUS - 1.5);
-    const clampedCx = Math.max(minCx, Math.min(maxCx, cx));
-
-    const barPath = buildNotchedBarPath({
-      width,
-      height: BAR_HEIGHT,
-      cornerRadius: CORNER_RADIUS,
-      notchCenterX: clampedCx,
-      medallionCenterY: MEDALLION_CENTER_Y,
-      cradleRadius: CRADLE_RADIUS,
-      shoulderSpan: SHOULDER_SPAN,
-    });
-
-    const glowPath = buildCradleGlowArc({
-      notchCenterX: clampedCx,
-      width,
-      medallionCenterY: MEDALLION_CENTER_Y,
-      cradleRadius: CRADLE_RADIUS,
-      arcStartDeg: 144,
-      arcEndDeg: 36,
-    });
-
-    if (clipGlassRef.current && canClipRef.current) {
-      clipGlassRef.current.style.clipPath = `path('${barPath}')`;
-      clipGlassRef.current.style.setProperty('-webkit-clip-path', `path('${barPath}')`);
-    }
-    if (svgFillRef.current) svgFillRef.current.setAttribute('d', barPath);
-    if (svgStrokeRef.current) svgStrokeRef.current.setAttribute('d', barPath);
-    if (svgGlowRef.current) svgGlowRef.current.setAttribute('d', glowPath);
-
-    if (medallionRef.current) {
-      // Physical x offset from left: 0 (anchored explicitly with inline left:0, NOT Tailwind start-0
-      // because Tailwind v4 emits :lang(ar) { right: 0 } even inside dir="ltr"!)
-      const tx = clampedCx - MEDALLION_SIZE / 2;
-      medallionRef.current.style.transform = `translate3d(${tx}px, ${arcLift}px, 0)`;
-    }
-  };
-
-  const stopAnim = () => {
+  const stopAnim = useCallback(() => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
-  };
+  }, []);
 
-  const startSpringToTarget = () => {
+  const startSpring = useCallback(() => {
     if (prefersReducedMotion()) {
       stopAnim();
-      currentXRef.current = targetXRef.current;
-      velocityRef.current = 0;
-      paintGeometry(currentXRef.current, barWidthRef.current, 0);
+      currentRef.current.x = targetRef.current.x;
+      currentRef.current.w = targetRef.current.w;
+      velRef.current.x = 0;
+      velRef.current.w = 0;
+      paintLens(targetRef.current.x, targetRef.current.w, 0);
       return;
     }
 
     if (rafRef.current !== null) return;
     lastFrameRef.current = performance.now();
 
-    const stiffness = 290;
-    const damping = 27;
-    const mass = 0.84;
+    const stiffness = 360;
+    const damping = 30;
+    const mass = 0.85;
 
     const tick = (now: number) => {
       const dt = Math.min(0.032, Math.max(0.001, (now - lastFrameRef.current) / 1000));
       lastFrameRef.current = now;
 
-      const target = targetXRef.current;
-      const current = currentXRef.current;
-      const displacement = current - target;
-      const springForce = -stiffness * displacement;
-      const dampingForce = -damping * velocityRef.current;
-      const accel = (springForce + dampingForce) / mass;
+      const dx = currentRef.current.x - targetRef.current.x;
+      const dw = currentRef.current.w - targetRef.current.w;
 
-      velocityRef.current += accel * dt;
-      currentXRef.current += velocityRef.current * dt;
+      velRef.current.x += ((-stiffness * dx - damping * velRef.current.x) / mass) * dt;
+      velRef.current.w += ((-stiffness * dw - damping * velRef.current.w) / mass) * dt;
 
-      // Subtle floating hover lift proportional to horizontal travel speed
-      const lift = -Math.min(4, Math.abs(velocityRef.current) * 0.005);
-      paintGeometry(currentXRef.current, barWidthRef.current, lift);
+      currentRef.current.x += velRef.current.x * dt;
+      currentRef.current.w += velRef.current.w * dt;
+
+      const speedStretch = Math.min(0.08, Math.abs(velRef.current.x) * 0.00012);
+      paintLens(currentRef.current.x, currentRef.current.w, speedStretch);
 
       const settled =
-        Math.abs(currentXRef.current - target) < 0.15 && Math.abs(velocityRef.current) < 0.8;
+        Math.abs(currentRef.current.x - targetRef.current.x) < 0.15 &&
+        Math.abs(currentRef.current.w - targetRef.current.w) < 0.15 &&
+        Math.abs(velRef.current.x) < 0.8;
+
       if (settled) {
-        currentXRef.current = target;
-        velocityRef.current = 0;
-        paintGeometry(target, barWidthRef.current, 0);
+        currentRef.current.x = targetRef.current.x;
+        currentRef.current.w = targetRef.current.w;
+        velRef.current.x = 0;
+        velRef.current.w = 0;
+        paintLens(targetRef.current.x, targetRef.current.w, 0);
         rafRef.current = null;
         return;
       }
@@ -206,324 +176,341 @@ export const BottomNav: React.FC<BottomNavProps> = ({ hapticsEnabled = true }) =
     };
 
     rafRef.current = requestAnimationFrame(tick);
-  };
+  }, [paintLens, stopAnim]);
 
-  const measureActiveCenter = (snap: boolean) => {
-    const navEl = navRef.current;
-    const tabEl = tabRefs.current[activeIndex];
-    if (!navEl || !tabEl) return;
-
-    const navRect = navEl.getBoundingClientRect();
+  const measureTabBounds = useCallback((idx: number) => {
+    const trackEl = trackRef.current;
+    const tabEl = tabRefs.current[idx];
+    if (!trackEl || !tabEl) return null;
+    const trackRect = trackEl.getBoundingClientRect();
     const tabRect = tabEl.getBoundingClientRect();
-    if (navRect.width <= 0) return;
+    if (trackRect.width <= 0 || tabRect.width <= 0) return null;
+    return {
+      x: tabRect.left - trackRect.left,
+      w: tabRect.width,
+    };
+  }, []);
 
-    const width = Math.round(navRect.width * 100) / 100;
-    const cx = tabRect.left - navRect.left + tabRect.width / 2;
+  const syncToIndex = useCallback(
+    (idx: number, snap: boolean) => {
+      const bounds = measureTabBounds(idx);
+      if (!bounds) return;
+      targetRef.current = bounds;
+      if (snap || !measuredRef.current) {
+        stopAnim();
+        measuredRef.current = true;
+        currentRef.current = { ...bounds };
+        velRef.current = { x: 0, w: 0 };
+        paintLens(bounds.x, bounds.w, 0);
+        setReady(true);
+      } else {
+        setReady(true);
+        startSpring();
+      }
+    },
+    [measureTabBounds, paintLens, startSpring, stopAnim]
+  );
 
-    const firstMeasure = barWidthRef.current === 0;
-    barWidthRef.current = width;
-    if (Math.abs(width - navWidth) > 0.5) {
-      setNavWidth(width);
-    }
-
-    targetXRef.current = cx;
-    if (snap || firstMeasure) {
-      stopAnim();
-      currentXRef.current = cx;
-      velocityRef.current = 0;
-      paintGeometry(cx, width, 0);
-    } else {
-      startSpringToTarget();
-    }
-  };
-
-  // Measure immediately on mount and whenever activeIndex changes
-  useLayoutEffect(() => {
-    const prevIdx = prevIndexRef.current;
-    const changed = prevIdx !== activeIndex;
-    prevIndexRef.current = activeIndex;
-
-    if (changed && !prefersReducedMotion() && twistRef.current) {
-      const delta = activeIndex > prevIdx ? -180 : 180;
-      twistAngleRef.current += delta;
-      twistRef.current.style.transform = `rotate(${twistAngleRef.current}deg)`;
-    }
-
-    measureActiveCenter(!changed && barWidthRef.current === 0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeIndex]);
-
-  // Keep sculpted notch & circular medallion locked in sync on resize/rotation/font load
   useEffect(() => {
-    const navEl = navRef.current;
-    if (!navEl) return undefined;
+    const sheenEl = sheenRef.current;
+    if (!sheenEl) return;
+    if (hoveredIndex === null || hoveredIndex === visualActiveIndex || scrubIndex !== null) {
+      sheenEl.style.opacity = '0';
+      return;
+    }
+    const bounds = measureTabBounds(hoveredIndex);
+    if (!bounds) return;
+    sheenEl.style.width = `${bounds.w}px`;
+    sheenEl.style.transform = `translate3d(${bounds.x}px, 0, 0)`;
+    sheenEl.style.opacity = '1';
+  }, [hoveredIndex, measureTabBounds, scrubIndex, visualActiveIndex]);
+
+  useLayoutEffect(() => {
+    syncToIndex(activeIndex, !measuredRef.current);
+  }, [activeIndex, syncToIndex]);
+
+  useEffect(() => {
+    const trackEl = trackRef.current;
+    if (!trackEl) return undefined;
 
     const ro = new ResizeObserver(() => {
-      measureActiveCenter(true);
+      syncToIndex(scrubIndex !== null ? scrubIndex : activeIndex, true);
     });
-    ro.observe(navEl);
+    ro.observe(trackEl);
 
     return () => {
       ro.disconnect();
       stopAnim();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeIndex]);
+  }, [activeIndex, scrubIndex, stopAnim, syncToIndex]);
 
-  const ready = navWidth > 0;
-  const medallionTop = MEDALLION_CENTER_Y - MEDALLION_SIZE / 2;
+  const findTabIndexAtClientX = useCallback((clientX: number): number => {
+    let closestIdx = 0;
+    let minDist = Number.POSITIVE_INFINITY;
+    tabRefs.current.forEach((el, idx) => {
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const center = rect.left + rect.width / 2;
+      const dist = Math.abs(clientX - center);
+      if (dist < minDist) {
+        minDist = dist;
+        closestIdx = idx;
+      }
+    });
+    return closestIdx;
+  }, []);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    pointerStateRef.current = {
+      id: e.pointerId,
+      startX: e.clientX,
+      dragging: false,
+      lastTabIdx: activeIndex,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = pointerStateRef.current;
+    if (st.id !== e.pointerId) return;
+
+    const dist = Math.abs(e.clientX - st.startX);
+    if (!st.dragging && dist > 10) {
+      st.dragging = true;
+      suppressClickRef.current = true;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer capture is unavailable
+      }
+    }
+
+    if (!st.dragging) return;
+
+    const idx = findTabIndexAtClientX(e.clientX);
+    if (idx !== st.lastTabIdx) {
+      st.lastTabIdx = idx;
+      setScrubIndex(idx);
+      syncToIndex(idx, false);
+      triggerHaptic('light', hapticsEnabled);
+    }
+  };
+
+  const finishScrub = (e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) => {
+    const st = pointerStateRef.current;
+    if (st.id !== e.pointerId) return;
+
+    const wasDragging = st.dragging;
+    const targetIdx = st.lastTabIdx;
+
+    pointerStateRef.current = {
+      id: null,
+      startX: 0,
+      dragging: false,
+      lastTabIdx: activeIndex,
+    };
+
+    if (!wasDragging) return;
+
+    setScrubIndex(null);
+    if (!cancelled && targetIdx !== activeIndex) {
+      navigate(PRIMARY_NAV_ROUTES[targetIdx].to);
+      triggerHaptic('medium', hapticsEnabled);
+    } else {
+      syncToIndex(activeIndex, false);
+    }
+
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 60);
+  };
+
+  const isScrubbing = scrubIndex !== null;
 
   return (
-    <div className="lg:hidden pointer-events-none fixed bottom-0 inset-x-0 z-30 px-1.5 sm:px-3 pb-[max(0.45rem,calc(var(--safe-bottom)+0.15rem))]">
+    <div className="lg:hidden pointer-events-none fixed bottom-0 inset-x-0 z-30 px-2.5 sm:px-6 pb-[max(0.5rem,calc(var(--safe-bottom)+0.2rem))]">
       <nav
         ref={navRef}
         aria-label="التنقل الرئيسي"
-        className="pointer-events-auto relative max-w-lg mx-auto select-none"
-        style={{ height: `${BAR_HEIGHT}px` }}
+        data-reels={isReels ? 'true' : undefined}
+        data-scrubbing={isScrubbing ? 'true' : undefined}
+        className={`pointer-events-auto relative mx-auto w-full max-w-[460px] sm:max-w-[700px] h-[66px] sm:h-[64px] rounded-[24px] sm:rounded-[28px] select-none transition-colors duration-300 ${
+          isReels ? 'nav-sanctuary-dock-reels' : 'nav-sanctuary-dock'
+        }`}
       >
-        {/* Pure physical geometric overlay — explicit inline left:0 avoids Tailwind v4 :lang(ar) flipping start-0 */}
-        <div
-          dir="ltr"
+        <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
+          className={`pointer-events-none absolute top-0 inset-x-6 h-px rounded-full ${
+            isReels
+              ? 'bg-gradient-to-r from-transparent via-[#F3DC99]/40 to-transparent'
+              : 'bg-gradient-to-r from-transparent via-white/55 dark:via-[#F3DC99]/30 to-transparent'
+          }`}
+        />
+
+        <span
+          aria-hidden="true"
+          className={`hidden sm:block pointer-events-none absolute top-1/2 start-2.5 -translate-y-1/2 w-1.5 h-1.5 rotate-45 ${
+            isReels ? 'bg-[#E5BF69]/45' : 'bg-[var(--gold)]/40'
+          }`}
+        />
+        <span
+          aria-hidden="true"
+          className={`hidden sm:block pointer-events-none absolute top-1/2 end-2.5 -translate-y-1/2 w-1.5 h-1.5 rotate-45 ${
+            isReels ? 'bg-[#E5BF69]/45' : 'bg-[var(--gold)]/40'
+          }`}
+        />
+
+        <div
+          ref={trackRef}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={(e) => finishScrub(e, false)}
+          onPointerCancel={(e) => finishScrub(e, true)}
+          onPointerLeave={() => setHoveredIndex(null)}
+          className="relative h-full p-[5px] sm:px-5 sm:py-[6px] touch-pan-y"
         >
-          {/* Fallback rounded glass silhouette strictly before first DOM measurement */}
-          {!ready && (
-            <div className="absolute inset-0 rounded-lg bg-[var(--glass)] backdrop-blur-xl border border-[var(--line-strong)] shadow-[var(--shadow-lg)]" />
-          )}
-
-          {/* Layer 0: Sculpted shadow + translucent fill matching the exact carved semicircular notch */}
-          <svg
-            className="absolute inset-0 w-full h-full overflow-visible nav-notch-shadow"
-            viewBox={`0 0 ${Math.max(1, navWidth || 348)} ${BAR_HEIGHT}`}
-            style={{ opacity: ready ? 1 : 0, transition: 'opacity 140ms ease' }}
-          >
-            <path ref={svgFillRef} fill="var(--glass)" />
-          </svg>
-
-          {/* Layer 1: Live frosted glass backdrop clipped strictly to the notched silhouette */}
-          <div
-            ref={clipGlassRef}
-            className="absolute inset-0 backdrop-blur-xl"
-            style={{ opacity: ready && canClipRef.current ? 1 : 0 }}
-          />
-
-          {/* Layer 2: Crisp hairline contour + refined golden crescent rim hugging the cutout */}
-          <svg
-            className="absolute inset-0 w-full h-full overflow-visible"
-            viewBox={`0 0 ${Math.max(1, navWidth || 348)} ${BAR_HEIGHT}`}
-            style={{ opacity: ready ? 1 : 0 }}
-          >
-            <path
-              ref={svgStrokeRef}
-              fill="none"
-              stroke="var(--line-strong)"
-              strokeWidth="1.2"
-              strokeLinejoin="round"
-            />
-            <path
-              ref={svgGlowRef}
-              fill="none"
-              stroke="var(--gold)"
-              strokeOpacity="0.78"
-              strokeWidth="1.45"
-              strokeLinecap="round"
-              className="animate-nav-cradle-breath"
-            />
-          </svg>
-
-          {/* Layer 3: Elevated pure-circular rotating astrolabe bezel holding the active SVG icon */}
-          <div
-            ref={medallionRef}
-            className="absolute will-change-transform"
-            style={{
-              left: 0,
-              right: 'auto',
-              top: `${medallionTop}px`,
-              width: `${MEDALLION_SIZE}px`,
-              height: `${MEDALLION_SIZE}px`,
-              opacity: ready ? 1 : 0,
-              transition: 'opacity 160ms ease',
-            }}
-          >
-            {/* Twist impulse wrapper (smooth rotational sweep in direction of tab travel) */}
+          <div dir="ltr" aria-hidden="true" className="pointer-events-none absolute inset-y-[5px] sm:inset-y-[6px] inset-x-0">
             <div
-              ref={twistRef}
-              className="absolute inset-0"
+              ref={sheenRef}
+              className={`absolute top-0 bottom-0 rounded-[19px] sm:rounded-[22px] transition-opacity duration-200 ${
+                isReels ? 'bg-white/[0.07]' : 'bg-[var(--primary-tint)]/65'
+              }`}
               style={{
-                transition: 'transform 560ms cubic-bezier(0.22, 1, 0.36, 1)',
+                left: 0,
+                right: 'auto',
+                opacity: 0,
+              }}
+            />
+
+            <div
+              ref={lensRef}
+              className={`absolute top-0 bottom-0 rounded-[19px] sm:rounded-[22px] will-change-transform origin-center ${
+                isReels ? 'nav-sanctuary-lens-reels' : 'nav-sanctuary-lens'
+              } ${isScrubbing ? 'nav-sanctuary-lens-lifting' : ''}`}
+              style={{
+                left: 0,
+                right: 'auto',
+                opacity: ready ? 1 : 0,
+                transition: 'opacity 180ms ease, box-shadow 220ms ease',
               }}
             >
-              {/* Outer circular astrolabe dial ring — clean watchmaker ticks + tapered gold crescent arcs */}
-              <svg
-                viewBox="0 0 46 46"
-                className="absolute inset-0 w-full h-full animate-nav-ornament-cw"
-              >
-                <g transform="translate(23 23)">
-                  <circle
-                    cx="0"
-                    cy="0"
-                    r="21.6"
-                    fill="var(--surface)"
-                    fillOpacity="0.72"
-                    stroke="var(--gold)"
-                    strokeOpacity="0.48"
-                    strokeWidth="0.9"
-                  />
-                  {/* Graduated compass / horology ticks around the rim */}
-                  {ASTROLABE_TICKS.map((deg) => {
-                    const isCardinal = deg % 90 === 0;
-                    return (
-                      <line
-                        key={deg}
-                        x1="0"
-                        y1={isCardinal ? '-21.6' : '-21.4'}
-                        x2="0"
-                        y2={isCardinal ? '-18.8' : '-20.1'}
-                        stroke="var(--gold)"
-                        strokeOpacity={isCardinal ? 0.95 : 0.45}
-                        strokeWidth={isCardinal ? 1.35 : 0.85}
-                        strokeLinecap="round"
-                        transform={`rotate(${deg})`}
-                      />
-                    );
-                  })}
-                  {/* Opposing delicate inlaid crescent arcs */}
-                  <path
-                    d="M -10 -19.2 A 21.6 21.6 0 0 1 10 -19.2"
-                    fill="none"
-                    stroke="var(--gold)"
-                    strokeWidth="1.65"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M 10 19.2 A 21.6 21.6 0 0 1 -10 19.2"
-                    fill="none"
-                    stroke="var(--gold)"
-                    strokeWidth="1.65"
-                    strokeLinecap="round"
-                  />
-                </g>
-              </svg>
-
-              {/* Middle counter-rotating open triple arc halo for serene layered depth */}
-              <svg
-                viewBox="0 0 46 46"
-                className="absolute inset-0 w-full h-full animate-nav-ornament-ccw"
-              >
-                <g transform="translate(23 23)">
-                  {[0, 120, 240].map((deg) => (
-                    <path
-                      key={deg}
-                      d="M -6.8 -17.6 A 18.8 18.8 0 0 1 6.8 -17.6"
-                      fill="none"
-                      stroke="var(--gold)"
-                      strokeOpacity="0.58"
-                      strokeWidth="1.15"
-                      strokeLinecap="round"
-                      transform={`rotate(${deg})`}
-                    />
-                  ))}
-                  {[60, 180, 300].map((deg) => (
-                    <circle
-                      key={`dot-${deg}`}
-                      cx="0"
-                      cy="-18.8"
-                      r="0.95"
-                      fill="var(--primary)"
-                      fillOpacity="0.72"
-                      transform={`rotate(${deg})`}
-                    />
-                  ))}
-                </g>
-              </svg>
-            </div>
-
-            {/* Stationary circular jewel core holding the upright active SVG icon */}
-            <div className="absolute inset-0 flex items-center justify-center">
-              <div className="relative w-[34px] h-[34px] rounded-full nav-medallion-shadow bg-[var(--primary)] border border-[var(--gold-soft)] flex items-center justify-center overflow-hidden">
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 34 34"
-                  className="absolute inset-0 w-full h-full"
-                >
-                  <defs>
-                    <radialGradient id="navMedallionGrad" cx="34%" cy="26%" r="74%">
-                      <stop offset="0%" stopColor="var(--primary)" />
-                      <stop offset="100%" stopColor="var(--primary-deep)" />
-                    </radialGradient>
-                  </defs>
-                  <circle cx="17" cy="17" r="17" fill="url(#navMedallionGrad)" />
-                  <path
-                    d="M 7.5 10.5 A 11.5 11.5 0 0 1 26.5 10.5"
-                    fill="none"
-                    stroke="var(--on-primary)"
-                    strokeOpacity="0.26"
-                    strokeWidth="1.1"
-                    strokeLinecap="round"
-                  />
-                </svg>
-
-                <span
-                  key={activeRoute.to}
-                  className="relative z-10 text-[var(--on-primary)] animate-nav-icon-pop flex items-center justify-center"
-                >
-                  <ActiveIcon className="w-[17px] h-[17px]" strokeWidth={2.05} />
-                </span>
-              </div>
+              <span
+                className={`absolute top-0 inset-x-3 sm:inset-x-4 h-[1.5px] rounded-full ${
+                  isReels
+                    ? 'bg-gradient-to-r from-transparent via-[#F5DF9F] to-transparent'
+                    : 'bg-gradient-to-r from-transparent via-[var(--gold-soft)] to-transparent'
+                }`}
+              />
+              <span
+                className={`absolute bottom-[3px] left-1/2 -translate-x-1/2 w-[3.5px] h-[3.5px] rotate-45 ${
+                  isReels ? 'bg-[#F3DC99]' : 'bg-[var(--gold-soft)]'
+                }`}
+              />
             </div>
           </div>
-        </div>
 
-        {/* Interactive RTL accessible navigation links aligned cleanly beneath the notch */}
-        <div className="relative z-10 grid grid-cols-6 h-full px-1">
-          {PRIMARY_NAV_ROUTES.map(({ to, label, Icon }, idx) => {
-            const isActive = idx === activeIndex;
-            return (
-              <NavLink
-                key={to}
-                ref={(el) => {
-                  tabRefs.current[idx] = el;
-                }}
-                to={to}
-                onClick={() => triggerHaptic('light', hapticsEnabled)}
-                aria-current={isActive ? 'page' : undefined}
-                aria-label={label}
-                className="relative min-w-0 h-full flex flex-col items-center justify-end pb-1.5 rounded-md transition-transform duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-[var(--primary)] focus-visible:outline-offset-[-2px]"
-              >
-                {/* Resting icon fades & tucks away gracefully under the sliding floating medallion */}
-                <span
-                  aria-hidden="true"
-                  className={`flex items-center justify-center text-[var(--ink-2)] transition-all duration-200 ${
-                    isActive
-                      ? 'opacity-0 -translate-y-2 scale-75 pointer-events-none'
-                      : 'opacity-100 translate-y-0 scale-100 mb-1'
+          <div className="relative z-10 grid grid-cols-6 h-full items-stretch">
+            {PRIMARY_NAV_ROUTES.map(({ to, label, Icon }, idx) => {
+              const isActive = idx === visualActiveIndex;
+              const showLiveEq = isPlaying && hasActiveTrack && to === '/';
+
+              return (
+                <NavLink
+                  key={to}
+                  ref={(el) => {
+                    tabRefs.current[idx] = el;
+                  }}
+                  to={to}
+                  draggable={false}
+                  onPointerEnter={() => setHoveredIndex(idx)}
+                  onClick={(e) => {
+                    if (suppressClickRef.current) {
+                      e.preventDefault();
+                      return;
+                    }
+                    triggerHaptic('light', hapticsEnabled);
+                  }}
+                  aria-current={idx === activeIndex ? 'page' : undefined}
+                  aria-label={label}
+                  className={`group relative min-w-0 min-h-[48px] h-full flex flex-col sm:flex-row items-center justify-center gap-[3px] sm:gap-2 px-0.5 sm:px-2 rounded-[19px] sm:rounded-[22px] transition-transform duration-150 active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-offset-[-2px] ${
+                    isReels
+                      ? 'focus-visible:outline-[#F3DC99]'
+                      : 'focus-visible:outline-[var(--primary)]'
                   }`}
                 >
-                  <Icon className="w-[19px] h-[19px]" strokeWidth={1.75} />
-                </span>
+                  <span className="relative flex items-center justify-center shrink-0">
+                    <Icon
+                      className={`w-[19px] h-[19px] sm:w-[18px] sm:h-[18px] transition-all duration-250 ${
+                        isActive
+                          ? isReels
+                            ? 'text-[#071410] -translate-y-[1px] sm:translate-y-0 scale-[1.06]'
+                            : 'text-[var(--on-primary)] -translate-y-[1px] sm:translate-y-0 scale-[1.06]'
+                          : isReels
+                            ? 'text-white/74 group-hover:text-white'
+                            : 'text-[var(--ink-2)] group-hover:text-[var(--ink)]'
+                      }`}
+                      strokeWidth={isActive ? 2.25 : 1.75}
+                    />
 
-                {/* Label stays cleanly inside the bar directly below the carved semicircular cradle */}
-                <span
-                  className={`text-xs leading-none whitespace-nowrap truncate max-w-full px-0.5 transition-colors duration-200 ${
-                    isActive
-                      ? 'text-[var(--primary)] font-semibold animate-nav-label-rise'
-                      : 'text-[var(--ink-2)] font-medium mb-1'
-                  }`}
-                >
-                  {label}
-                </span>
+                    {showLiveEq && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-1.5 -end-2.5 flex items-end gap-[1.5px] h-[9px]"
+                      >
+                        <span
+                          className={`w-[2px] rounded-full nav-eq-bar-1 ${
+                            isActive
+                              ? isReels
+                                ? 'bg-[#071410]'
+                                : 'bg-[var(--gold-soft)]'
+                              : isReels
+                                ? 'bg-[#F3DC99]'
+                                : 'bg-[var(--gold)]'
+                          }`}
+                        />
+                        <span
+                          className={`w-[2px] rounded-full nav-eq-bar-2 ${
+                            isActive
+                              ? isReels
+                                ? 'bg-[#071410]'
+                                : 'bg-[var(--gold-soft)]'
+                              : isReels
+                                ? 'bg-[#F3DC99]'
+                                : 'bg-[var(--gold)]'
+                          }`}
+                        />
+                        <span
+                          className={`w-[2px] rounded-full nav-eq-bar-3 ${
+                            isActive
+                              ? isReels
+                                ? 'bg-[#071410]'
+                                : 'bg-[var(--gold-soft)]'
+                              : isReels
+                                ? 'bg-[#F3DC99]'
+                                : 'bg-[var(--gold)]'
+                          }`}
+                        />
+                      </span>
+                    )}
+                  </span>
 
-                {/* Subtle inlaid golden diamond anchor underneath the active page name */}
-                <span
-                  aria-hidden="true"
-                  className={`mt-1 w-1.5 h-1.5 rotate-45 bg-[var(--gold)] transition-all duration-200 ${
-                    isActive ? 'opacity-100 scale-100' : 'opacity-0 scale-0'
-                  }`}
-                />
-              </NavLink>
-            );
-          })}
+                  <span
+                    className={`text-[11px] sm:text-[13px] leading-none whitespace-nowrap tracking-[-0.01em] transition-all duration-200 max-w-full ${
+                      isActive
+                        ? isReels
+                          ? 'text-[#071410] font-bold -translate-y-[0.5px] sm:translate-y-0'
+                          : 'text-[var(--on-primary)] font-bold -translate-y-[0.5px] sm:translate-y-0'
+                        : isReels
+                          ? 'text-white/76 font-medium group-hover:text-white'
+                          : 'text-[var(--ink-2)] font-medium group-hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {label}
+                  </span>
+                </NavLink>
+              );
+            })}
+          </div>
         </div>
       </nav>
     </div>

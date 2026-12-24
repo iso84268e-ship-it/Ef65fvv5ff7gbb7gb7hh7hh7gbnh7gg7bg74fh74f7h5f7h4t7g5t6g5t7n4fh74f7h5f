@@ -177,8 +177,16 @@
     --hero-badge-bg: var(--primary-tint);
     --safe-top: max(env(safe-area-inset-top, 0px), var(--native-inset-top, 0px));
     --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--native-inset-bottom, 0px));
-    --bottom-chrome: 96px;
+    --bottom-chrome: 86px;
     --miniplayer-height: 0px;
+    --rail-width: 0px;
+  }
+
+  @media (min-width: 1024px) {
+    :root,
+    [data-theme] {
+      --rail-width: var(--rail-desktop-width, 280px);
+    }
   }
 
   html {
@@ -745,6 +753,209 @@
 
 .animate-nav-cradle-breath {
   animation: navCradleBreath 3.8s ease-in-out infinite;
+}
+
+/* Cross-device Al-Mihrab Sanctuary Navigation System */
+.nav-sanctuary-dock {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(22px) saturate(1.45);
+  backdrop-filter: blur(22px) saturate(1.45);
+  border: 1px solid var(--line-strong);
+  box-shadow:
+    0 16px 38px -10px rgba(28, 25, 21, 0.16),
+    0 4px 14px -4px rgba(14, 90, 74, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -1px 0 rgba(138, 100, 18, 0.10);
+}
+
+[data-theme-mode="dark"] .nav-sanctuary-dock {
+  border-color: rgba(217, 180, 91, 0.24);
+  box-shadow:
+    0 20px 44px -10px rgba(0, 0, 0, 0.68),
+    0 6px 18px -6px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -1px 0 rgba(217, 180, 91, 0.10);
+}
+
+.nav-sanctuary-dock-reels {
+  background: rgba(8, 19, 15, 0.80);
+  -webkit-backdrop-filter: blur(22px) saturate(1.35);
+  backdrop-filter: blur(22px) saturate(1.35);
+  border: 1px solid rgba(229, 191, 105, 0.28);
+  box-shadow:
+    0 18px 42px -10px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(245, 223, 159, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+}
+
+.nav-sanctuary-rail {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(24px) saturate(1.45);
+  backdrop-filter: blur(24px) saturate(1.45);
+  border: 1px solid var(--line-strong);
+  box-shadow:
+    0 20px 48px -18px rgba(28, 25, 21, 0.16),
+    0 4px 16px -6px rgba(14, 90, 74, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+[data-theme-mode="dark"] .nav-sanctuary-rail {
+  border-color: rgba(217, 180, 91, 0.20);
+  box-shadow:
+    0 24px 52px -16px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.nav-sanctuary-rail-reels {
+  background: rgba(7, 16, 13, 0.86);
+  -webkit-backdrop-filter: blur(24px) saturate(1.35);
+  backdrop-filter: blur(24px) saturate(1.35);
+  border: 1px solid rgba(229, 191, 105, 0.24);
+  box-shadow:
+    0 24px 54px -16px rgba(0, 0, 0, 0.78),
+    inset 0 1px 0 rgba(245, 223, 159, 0.14);
+}
+
+.nav-sanctuary-lens {
+  background: linear-gradient(165deg, var(--primary) 0%, var(--primary-deep) 100%);
+  border: 1px solid rgba(233, 210, 151, 0.36);
+  box-shadow:
+    0 8px 20px -6px rgba(14, 90, 74, 0.42),
+    0 2px 6px -2px rgba(0, 0, 0, 0.16),
+    inset 0 1px 1px rgba(255, 255, 255, 0.28),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.18);
+}
+
+[data-theme-mode="dark"] .nav-sanctuary-lens {
+  border-color: rgba(243, 220, 153, 0.40);
+  box-shadow:
+    0 10px 24px -6px rgba(0, 0, 0, 0.56),
+    0 0 18px -6px var(--primary-tint),
+    inset 0 1px 1px rgba(255, 255, 255, 0.32),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.20);
+}
+
+.nav-sanctuary-lens-reels {
+  background: linear-gradient(165deg, #F3DC99 0%, #CFA246 100%);
+  border: 1px solid rgba(255, 244, 214, 0.65);
+  box-shadow:
+    0 8px 22px -6px rgba(229, 191, 105, 0.42),
+    0 2px 8px -2px rgba(0, 0, 0, 0.40),
+    inset 0 1px 1px rgba(255, 255, 255, 0.55);
+}
+
+.nav-sanctuary-lens-lifting {
+  box-shadow:
+    0 12px 28px -6px rgba(14, 90, 74, 0.50),
+    0 0 0 1.5px rgba(233, 210, 151, 0.45),
+    inset 0 1px 1px rgba(255, 255, 255, 0.38);
+}
+
+/* Whisper-quiet real audio-playing micro-equalizer (compositor-only transform) */
+@keyframes navEqPulse {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.nav-eq-bar-1,
+.nav-eq-bar-2,
+.nav-eq-bar-3 {
+  height: 100%;
+  transform-origin: bottom center;
+  will-change: transform;
+}
+
+.nav-eq-bar-1 {
+  animation: navEqPulse 0.85s ease-in-out infinite;
+}
+
+.nav-eq-bar-2 {
+  animation: navEqPulse 0.72s ease-in-out 0.18s infinite;
+}
+
+.nav-eq-bar-3 {
+  animation: navEqPulse 0.94s ease-in-out 0.34s infinite;
+}
+
+/* Sculpted Mihrab & Astrolabe Art Navigation System */
+.nav-mihrab-svg-shadow {
+  filter:
+    drop-shadow(0 18px 34px rgba(14, 90, 74, 0.20))
+    drop-shadow(0 4px 12px rgba(28, 25, 21, 0.12));
+}
+
+[data-theme-mode="dark"] .nav-mihrab-svg-shadow {
+  filter:
+    drop-shadow(0 20px 38px rgba(0, 0, 0, 0.72))
+    drop-shadow(0 4px 14px rgba(0, 0, 0, 0.45));
+}
+
+.nav-mihrab-svg-shadow-reels {
+  filter:
+    drop-shadow(0 22px 44px rgba(0, 0, 0, 0.85))
+    drop-shadow(0 0 22px rgba(229, 191, 105, 0.16));
+}
+
+@keyframes navCalligraphyRipple {
+  0% {
+    opacity: 0.72;
+    transform: translate(-50%, -50%) scale(0.45) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.15) rotate(45deg);
+  }
+}
+
+.animate-nav-calligraphy-ripple {
+  animation: navCalligraphyRipple 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes navAstrolabeBloom {
+  0% {
+    opacity: 0;
+    transform: scale(0.76) translateY(28px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-nav-astrolabe-bloom {
+  animation: navAstrolabeBloom 340ms cubic-bezier(0.18, 1.08, 0.32, 1) both;
+}
+
+@keyframes navPetalReveal {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.42);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.animate-nav-petal-reveal {
+  animation: navPetalReveal 360ms cubic-bezier(0.18, 1.15, 0.3, 1) both;
+}
+
+@keyframes navHorizonShimmer {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.animate-nav-horizon-glow {
+  animation: navHorizonShimmer 3.2s ease-in-out infinite;
 }
 
 @keyframes routeGlideFromStart {

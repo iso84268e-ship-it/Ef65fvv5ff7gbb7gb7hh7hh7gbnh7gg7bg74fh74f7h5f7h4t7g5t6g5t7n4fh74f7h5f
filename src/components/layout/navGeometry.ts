@@ -163,3 +163,129 @@ export function buildCradleGlowArc({
   const y2 = medallionCenterY + cradleRadius * Math.sin(a2);
   return `M ${fmt(x1)} ${fmt(y1)} A ${fmt(cradleRadius)} ${fmt(cradleRadius)} 0 0 0 ${fmt(x2)} ${fmt(y2)}`;
 }
+
+export interface MihrabSculptureParams {
+  /** Total width of the sculpted dock in CSS pixels. */
+  width: number;
+  /** Main body height below the baseline roofline (y = 0). */
+  bodyHeight: number;
+  /** Diagonal chamfer cut on each outer corner for the octagonal Islamic silhouette. */
+  chamfer?: number;
+  /** Physical x-center (from left: 0) of the moving pointed Andalusian ogee dome. */
+  apexX: number;
+  /** Peak height (above y = 0, negative y) of the rising ogee crest. */
+  domeRise?: number;
+  /** Half-width span of the twin curved shoulders embracing the active route. */
+  domeHalfSpan?: number;
+}
+
+/**
+ * Generates an unmistakable architectural floating dock silhouette combining
+ * chamfered octagonal manuscript corners with a living, traveling pointed
+ * Andalusian ogee mihrab arch rising directly above the active tab.
+ *
+ * Uses strictly physical coordinates inside a `dir="ltr"` layer.
+ */
+export function buildMihrabHorizonPath({
+  width,
+  bodyHeight,
+  chamfer = 14,
+  apexX,
+  domeRise = 15,
+  domeHalfSpan = 48,
+}: MihrabSculptureParams): string {
+  const w = Math.max(140, width);
+  const h = Math.max(48, bodyHeight);
+  const c = Math.min(chamfer, h * 0.28, w * 0.08);
+  const half = Math.min(domeHalfSpan, w * 0.24);
+  const rise = Math.max(0, domeRise);
+
+  const minApex = c + half * 0.58;
+  const maxApex = Math.max(minApex, w - c - half * 0.58);
+  const cx = Math.max(minApex, Math.min(maxApex, apexX));
+
+  const leftFoot = Math.max(c, cx - half);
+  const rightFoot = Math.min(w - c, cx + half);
+  const lSpan = cx - leftFoot;
+  const rSpan = rightFoot - cx;
+
+  // Pointed Andalusian ogee bezier handles (soft concave lift -> crisp jewel peak)
+  const lc1x = leftFoot + lSpan * 0.44;
+  const lc1y = 0;
+  const lc2x = cx - lSpan * 0.26;
+  const lc2y = -rise;
+
+  const rc1x = cx + rSpan * 0.26;
+  const rc1y = -rise;
+  const rc2x = rightFoot - rSpan * 0.44;
+  const rc2y = 0;
+
+  return [
+    `M ${fmt(c)} 0`,
+    `L ${fmt(leftFoot)} 0`,
+    `C ${fmt(lc1x)} ${fmt(lc1y)} ${fmt(lc2x)} ${fmt(lc2y)} ${fmt(cx)} ${fmt(-rise)}`,
+    `C ${fmt(rc1x)} ${fmt(rc1y)} ${fmt(rc2x)} ${fmt(rc2y)} ${fmt(rightFoot)} 0`,
+    `L ${fmt(w - c)} 0`,
+    `L ${fmt(w)} ${fmt(c)}`,
+    `L ${fmt(w)} ${fmt(h - c)}`,
+    `L ${fmt(w - c)} ${fmt(h)}`,
+    `L ${fmt(c)} ${fmt(h)}`,
+    `L 0 ${fmt(h - c)}`,
+    `L 0 ${fmt(c)}`,
+    'Z',
+  ].join(' ');
+}
+
+/**
+ * Generates solely the luminous upper horizon filament tracing the traveling
+ * ogee mihrab crest so molten-gold light rides smoothly along the apex.
+ */
+export function buildMihrabCrownFilament({
+  width,
+  chamfer = 14,
+  apexX,
+  domeRise = 15,
+  domeHalfSpan = 48,
+}: Omit<MihrabSculptureParams, 'bodyHeight'>): string {
+  const w = Math.max(140, width);
+  const c = Math.min(chamfer, w * 0.08);
+  const half = Math.min(domeHalfSpan, w * 0.24);
+  const rise = Math.max(0, domeRise);
+
+  const minApex = c + half * 0.58;
+  const maxApex = Math.max(minApex, w - c - half * 0.58);
+  const cx = Math.max(minApex, Math.min(maxApex, apexX));
+
+  const leftFoot = Math.max(c, cx - half);
+  const rightFoot = Math.min(w - c, cx + half);
+  const lSpan = cx - leftFoot;
+  const rSpan = rightFoot - cx;
+
+  return [
+    `M ${fmt(Math.max(c, leftFoot - 18))} 0`,
+    `L ${fmt(leftFoot)} 0`,
+    `C ${fmt(leftFoot + lSpan * 0.44)} 0 ${fmt(cx - lSpan * 0.26)} ${fmt(-rise)} ${fmt(cx)} ${fmt(-rise)}`,
+    `C ${fmt(cx + rSpan * 0.26)} ${fmt(-rise)} ${fmt(rightFoot - rSpan * 0.44)} 0 ${fmt(rightFoot)} 0`,
+    `L ${fmt(Math.min(w - c, rightFoot + 18))} 0`,
+  ].join(' ');
+}
+
+/**
+ * Computes exact SVG polygon points for an 8-pointed Rub-el-Hizb Islamic star
+ * centered at (cx, cy) with outer radius R and inner notch radius r.
+ */
+export function buildEightPointStarPoints(
+  cx: number,
+  cy: number,
+  outerRadius: number,
+  innerRadius: number
+): string {
+  const pts: string[] = [];
+  for (let i = 0; i < 16; i += 1) {
+    const angle = (i * Math.PI) / 8 - Math.PI / 2;
+    const rad = i % 2 === 0 ? outerRadius : innerRadius;
+    pts.push(`${fmt(cx + rad * Math.cos(angle))},${fmt(cy + rad * Math.sin(angle))}`);
+  }
+  return pts.join(' ');
+}
+

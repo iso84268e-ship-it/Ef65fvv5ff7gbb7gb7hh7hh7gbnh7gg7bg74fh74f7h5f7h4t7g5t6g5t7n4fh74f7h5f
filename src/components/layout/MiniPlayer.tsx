@@ -33,7 +33,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
     if (typeof document !== 'undefined') {
       document.documentElement.style.setProperty(
         '--miniplayer-height',
-        hidden ? '0px' : '56px'
+        hidden ? '0px' : '64px'
       );
     }
   }, [hidden]);
@@ -57,24 +57,24 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
     <div
       role="region"
       aria-label="المشغّل المصغّر"
-      className="pointer-events-none fixed bottom-[calc(6.05rem+max(0.45rem,calc(var(--safe-bottom)+0.15rem)))] lg:bottom-0 inset-x-0 px-2.5 lg:px-0 lg:ps-64 z-20"
+      className="pointer-events-none fixed bottom-[calc(66px+max(0.5rem,calc(var(--safe-bottom)+0.2rem))+0.5rem)] sm:bottom-[calc(64px+max(0.5rem,calc(var(--safe-bottom)+0.2rem))+0.6rem)] lg:bottom-3 inset-x-0 px-2.5 sm:px-6 lg:ps-[calc(var(--rail-width)+0.75rem)] lg:pe-3 transition-[padding-inline-start] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] z-20"
     >
-      <div className="pointer-events-auto max-w-lg lg:max-w-none mx-auto rounded-md lg:rounded-none overflow-hidden bg-[var(--glass)] backdrop-blur-xl border border-[var(--line-strong)] lg:border-x-0 lg:border-b-0 shadow-[var(--shadow-md)]">
-        <div className="h-0.5 w-full bg-[var(--surface-2)] overflow-hidden" aria-hidden="true">
+      <div className="pointer-events-auto max-w-[460px] sm:max-w-[700px] lg:max-w-4xl mx-auto rounded-[20px] overflow-hidden nav-sanctuary-dock">
+        <div className="h-[2px] w-full bg-[var(--surface-2)]/80 overflow-hidden" aria-hidden="true">
           <div
             ref={progressBarRef}
-            className="h-full bg-[var(--primary)] transition-[width] duration-200"
+            className="h-full bg-gradient-to-l from-[var(--gold)] to-[var(--primary)] transition-[width] duration-200"
             style={{ width: '0%' }}
           />
         </div>
 
-        <div className="max-w-5xl mx-auto h-14 px-3 sm:px-6 flex items-center justify-between gap-2">
+        <div className="h-14 px-3 sm:px-4 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => navigate('/now')}
             className="min-w-0 flex-1 flex items-center gap-3 text-start cursor-pointer py-1"
           >
-            <span className="w-9 h-9 rounded-sm bg-[var(--primary-tint)] text-[var(--primary)] flex items-center justify-center font-amiri text-sm font-bold shrink-0 tabular-nums">
+            <span className="w-9 h-9 rounded-[12px] bg-[var(--primary-tint)] border border-[var(--line-strong)] text-[var(--primary)] flex items-center justify-center font-amiri text-sm font-bold shrink-0 tabular-nums">
               {currentRecitation.surahNumber}
             </span>
             <span className="min-w-0 flex-1">

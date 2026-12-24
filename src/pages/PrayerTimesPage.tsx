@@ -466,7 +466,7 @@ export const PrayerTimesPage: React.FC = () => {
                     : undefined
                 }
                 trailing={
-                  <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center gap-2">
                     <span
                       className={`text-sm tabular-nums ${
                         isNext ? 'font-semibold text-[var(--primary)]' : 'text-[var(--ink)]'

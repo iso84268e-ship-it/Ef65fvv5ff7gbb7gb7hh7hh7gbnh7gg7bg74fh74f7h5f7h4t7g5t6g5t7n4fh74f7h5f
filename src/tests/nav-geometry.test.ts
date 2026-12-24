@@ -70,3 +70,28 @@ describe('sculpted bottom navigation notch geometry', () => {
     }
   });
 });
+
+describe('sculpted Andalusian mihrab horizon and Rub-el-Hizb geometry', () => {
+  it('builds finite chamfered ogee-mihrab paths across mobile and tablet widths', async () => {
+    const { buildMihrabHorizonPath, buildMihrabCrownFilament, buildEightPointStarPoints } =
+      await import('../components/layout/navGeometry');
+
+    for (const width of [308, 360, 420, 720]) {
+      for (const apexX of [0, 32, width / 2, width - 32, width]) {
+        const body = buildMihrabHorizonPath({ width, bodyHeight: 64, apexX });
+        const crown = buildMihrabCrownFilament({ width, apexX });
+        for (const d of [body, crown]) {
+          expect(d).not.toContain('NaN');
+          expect(d).not.toContain('Infinity');
+          expect(d.startsWith('M ')).toBe(true);
+          expect(d).toContain(' C ');
+        }
+        expect(body.endsWith(' Z')).toBe(true);
+      }
+    }
+
+    const star = buildEightPointStarPoints(22, 22, 21.5, 16.5);
+    expect(star).not.toContain('NaN');
+    expect(star.split(' ').length).toBe(16);
+  });
+});

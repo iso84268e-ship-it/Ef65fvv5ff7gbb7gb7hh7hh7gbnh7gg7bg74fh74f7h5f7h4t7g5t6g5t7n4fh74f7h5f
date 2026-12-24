@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useState } from 'react';
 import { useLocation } from 'react-router';
 import { WifiOff } from 'lucide-react';
 import type { AppMakerConfig, Recitation, ReciterProfile, UserProfile } from '../../types';
@@ -26,6 +26,8 @@ export interface AppShellProps {
   onNextSurah: () => void;
 }
 
+const RAIL_STORAGE_KEY = 'fh_nav_rail_collapsed';
+
 export const AppShell: React.FC<AppShellProps> = ({
   children,
   isOffline,
@@ -44,6 +46,35 @@ export const AppShell: React.FC<AppShellProps> = ({
   const { pathname } = useLocation();
   const isReelsRoute = pathname.startsWith('/reels');
 
+  const [railCollapsed, setRailCollapsed] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem(RAIL_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  useLayoutEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.setProperty(
+        '--rail-desktop-width',
+        railCollapsed ? '98px' : '280px'
+      );
+    }
+  }, [railCollapsed]);
+
+  const handleToggleCollapse = () => {
+    setRailCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(RAIL_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // Ignore storage write failure
+      }
+      return next;
+    });
+  };
+
   return (
     <div dir="rtl" className="min-h-dvh w-full max-w-full overflow-x-clip bg-[var(--canvas)] text-[var(--ink)]">
       <SideRail
@@ -51,6 +82,11 @@ export const AppShell: React.FC<AppShellProps> = ({
         user={user}
         makerConfig={makerConfig}
         hapticsEnabled={hapticsEnabled}
+        collapsed={railCollapsed}
+        currentRecitation={currentRecitation}
+        isPlaying={isPlaying}
+        onToggleCollapse={handleToggleCollapse}
+        onTogglePlayPause={onTogglePlayPause}
         onOpenAuth={onOpenAuth}
         onOpenLogout={onOpenLogout}
       />
@@ -64,7 +100,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       )}
 
       {isOffline && !isReelsRoute && (
-        <div className="lg:ps-64 pt-safe bg-[var(--warning-tint)] border-b border-[var(--line)]">
+        <div className="lg:ps-[var(--rail-width)] transition-[padding-inline-start] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] pt-safe bg-[var(--warning-tint)] border-b border-[var(--line)]">
           <div className="px-4 py-2 text-center text-xs font-medium text-[var(--warning)] flex items-center justify-center gap-2">
             <WifiOff className="w-4 h-4 shrink-0" />
             <span>أنت تتصفح الآن دون اتصال — المصحف والأذكار والمواقيت متاحة بالكامل</span>
@@ -72,7 +108,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         </div>
       )}
 
-      <main className="lg:ps-64 min-h-dvh min-w-0 max-w-full overflow-x-clip pb-[calc(var(--bottom-chrome)+var(--miniplayer-height)+var(--safe-bottom)+2.75rem)] lg:pb-[calc(var(--miniplayer-height)+1.5rem)]">
+      <main className="lg:ps-[var(--rail-width)] transition-[padding-inline-start] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] min-h-dvh min-w-0 max-w-full overflow-x-clip pb-[calc(var(--bottom-chrome)+var(--miniplayer-height)+var(--safe-bottom)+1.75rem)] lg:pb-[calc(var(--miniplayer-height)+1.75rem)]">
         <RouteTransition>{children}</RouteTransition>
       </main>
 
@@ -87,7 +123,11 @@ export const AppShell: React.FC<AppShellProps> = ({
         />
       )}
 
-      <BottomNav hapticsEnabled={hapticsEnabled} />
+      <BottomNav
+        hapticsEnabled={hapticsEnabled}
+        isPlaying={isPlaying}
+        hasActiveTrack={Boolean(currentRecitation)}
+      />
       <LocalSyncFloatingBar />
       <AdhanControlBar />
       <ToastContainer />

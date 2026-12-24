@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import mishkahSanctuaryImg from '../assets/images/mishkah_lantern_sanctuary_1797806051466.jpg';
 import type { ReelCategory, ReelComment, ReelItem } from '../types';
-import { getSurahMeta } from '../data/quranData';
+import { SURAHS_META, getSurahMeta, getSurahVerses } from '../data/quranData';
 import { audioEngine } from '../engines';
 import {
   REEL_CATEGORY_META,
@@ -70,13 +70,15 @@ const QUICK_DUA_REPLIES = [
   'نفع الله بك',
 ];
 
-const SANCTUARY_REFLECTIONS: ReadonlyArray<{
+interface SanctuaryReflection {
   surahNumber: number;
   ayahNumber: number;
   surahName: string;
   ayahText: string;
   note: string;
-}> = [
+}
+
+const SANCTUARY_REFLECTIONS: ReadonlyArray<SanctuaryReflection> = [
   {
     surahNumber: 24,
     ayahNumber: 35,
@@ -98,6 +100,118 @@ const SANCTUARY_REFLECTIONS: ReadonlyArray<{
     ayahText: 'فَإِنَّ مَعَ الْعُسْرِ يُسْرًا ۝ إِنَّ مَعَ الْعُسْرِ يُسْرًا',
     note: 'يتضاعف اليسر حول كل عسرٍ يصبر عليه العبد ويثق بربه.',
   },
+  {
+    surahNumber: 2,
+    ayahNumber: 186,
+    surahName: 'البقرة',
+    ayahText: 'وَإِذَا سَأَلَكَ عِبَادِي عَنِّي فَإِنِّي قَرِيبٌ ۖ أُجِيبُ دَعْوَةَ الدَّاعِ إِذَا دَعَانِ',
+    note: 'لا وساطة بين قلبك وخالقك؛ ادعه بيقين في كل حين.',
+  },
+  {
+    surahNumber: 65,
+    ayahNumber: 3,
+    surahName: 'الطلاق',
+    ayahText: 'وَمَن يَتَوَكَّلْ عَلَى اللَّهِ فَهُوَ حَسْبُهُ ۚ إِنَّ اللَّهَ بَالِغُ أَمْرِهِ',
+    note: 'التوكل الصادق يملأ القلب سكينةً ويكفيه همّ الغد.',
+  },
+  {
+    surahNumber: 39,
+    ayahNumber: 53,
+    surahName: 'الزمر',
+    ayahText: 'لَا تَقْنَطُوا مِن رَّحْمَةِ اللَّهِ ۚ إِنَّ اللَّهَ يَغْفِرُ الذُّنُوبَ جَمِيعًا',
+    note: 'باب الرحمة لا يُغلق ما دام في العمر نفَس وتوبة.',
+  },
+  {
+    surahNumber: 93,
+    ayahNumber: 5,
+    surahName: 'الضحى',
+    ayahText: 'وَلَسَوْفَ يُعْطِيكَ رَبُّكَ فَتَرْضَىٰ',
+    note: 'في خزائن الله من العطاء ما يُنسي القلب كل ما فاته.',
+  },
+  {
+    surahNumber: 20,
+    ayahNumber: 46,
+    surahName: 'طه',
+    ayahText: 'قَالَ لَا تَخَافَا ۖ إِنَّنِي مَعَكُمَا أَسْمَعُ وَأَرَىٰ',
+    note: 'من كان الله معه برعايته ولطفه فممّ يخاف؟',
+  },
+  {
+    surahNumber: 2,
+    ayahNumber: 152,
+    surahName: 'البقرة',
+    ayahText: 'فَاذْكُرُونِي أَذْكُرْكُمْ وَاشْكُرُوا لِي وَلَا تَكْفُرُونِ',
+    note: 'أعظم منزلة للعبد أن يذكره ربّ العالمين في الملأ الأعلى.',
+  },
+  {
+    surahNumber: 14,
+    ayahNumber: 7,
+    surahName: 'إبراهيم',
+    ayahText: 'لَئِن شَكَرْتُمْ لَأَزِيدَنَّكُمْ',
+    note: 'الشكر حافظٌ للنعم الموجودة وجالبٌ للنعم الموعودة.',
+  },
+  {
+    surahNumber: 50,
+    ayahNumber: 16,
+    surahName: 'ق',
+    ayahText: 'وَنَحْنُ أَقْرَبُ إِلَيْهِ مِنْ حَبْلِ الْوَرِيدِ',
+    note: 'الله أقرب إليك من نبضك، يعلم خفايا صدرك قبل نطقك.',
+  },
+  {
+    surahNumber: 55,
+    ayahNumber: 60,
+    surahName: 'الرحمن',
+    ayahText: 'هَلْ جَزَاءُ الْإِحْسَانِ إِلَّا الْإِحْسَانُ',
+    note: 'كل خيرٍ تزرعه بصمت سيعود إليك بأجمل مما ظننت.',
+  },
+  {
+    surahNumber: 57,
+    ayahNumber: 4,
+    surahName: 'الحديد',
+    ayahText: 'وَهُوَ مَعَكُمْ أَيْنَ مَا كُنتُمْ ۚ وَاللَّهُ بِمَا تَعْمَلُونَ بَصِيرٌ',
+    note: 'استحضار معيّة الله يهوّن الوحدة ويُجمّل الخلوة.',
+  },
+  {
+    surahNumber: 3,
+    ayahNumber: 139,
+    surahName: 'آل عمران',
+    ayahText: 'وَلَا تَهِنُوا وَلَا تَحْزَنُوا وَأَنتُمُ الْأَعْلَوْنَ إِن كُنتُم مُّؤْمِنِينَ',
+    note: 'لا تنكسر أمام العثرات؛ ثباتك على الحقّ علوٌّ لا يزول.',
+  },
+  {
+    surahNumber: 16,
+    ayahNumber: 97,
+    surahName: 'النحل',
+    ayahText: 'مَنْ عَمِلَ صَالِحًا مِّن ذَكَرٍ أَوْ أُنثَىٰ وَهُوَ مُؤْمِنٌ فَلَنُحْيِيَنَّهُ حَيَاةً طَيِّبَةً',
+    note: 'الحياة الطيبة تبدأ من رضا القلب واستقامة العمل.',
+  },
+  {
+    surahNumber: 42,
+    ayahNumber: 25,
+    surahName: 'الشورى',
+    ayahText: 'وَهُوَ الَّذِي يَقْبَلُ التَّوْبَةَ عَنْ عِبَادِهِ وَيَعْفُو عَنِ السَّيِّئَاتِ',
+    note: 'عودة واحدة صادقة تمحو طريقًا طويلًا من الغفلة.',
+  },
+  {
+    surahNumber: 29,
+    ayahNumber: 69,
+    surahName: 'العنكبوت',
+    ayahText: 'وَالَّذِينَ جَاهَدُوا فِينَا لَنَهْدِيَنَّهُمْ سُبُلَنَا',
+    note: 'كل خطوةٍ تبذلها في طريق الخير يفتح الله بها سُبل الهداية.',
+  },
+  {
+    surahNumber: 89,
+    ayahNumber: 27,
+    surahName: 'الفجر',
+    ayahText: 'يَا أَيَّتُهَا النَّفْسُ الْمُطْمَئِنَّةُ ۝ ارْجِعِي إِلَىٰ رَبِّكِ رَاضِيَةً مَّرْضِيَّةً',
+    note: 'غاية المسير قلبٌ يرضى بقضاء ربه ويطمئن إلى لقائه.',
+  },
+];
+
+const CURATED_REFLECTION_NOTES = [
+  'آية مختارة من المصحف الكامل للتدبّر والسكينة.',
+  'تأمّل في معانيها وافتح سورتها في المصحف لتقرأ سياقها.',
+  'لعل هذه الآية رسالة طمأنينة لقلبك في هذا الوقت.',
+  'وقفة هادئة مع كلام الله من رحاب المصحف الشريف.',
 ];
 
 function formatRelativeArabic(timestampMs: number, digitsMode: 'arabic' | 'latin'): string {
@@ -732,7 +846,58 @@ export const ReelsPage: React.FC = () => {
   const [muted, setMuted] = useState(false);
   const [coverMode, setCoverMode] = useState<'auto' | 'cover' | 'contain'>('auto');
   const [khushooMode, setKhushooMode] = useState(false);
-  const [reflectionIdx, setReflectionIdx] = useState(0);
+  const [reflectionIdx, setReflectionIdx] = useState(() =>
+    Math.floor(Math.random() * SANCTUARY_REFLECTIONS.length)
+  );
+  const [dynamicReflection, setDynamicReflection] = useState<SanctuaryReflection | null>(null);
+  const [loadingReflection, setLoadingReflection] = useState(false);
+  const seenReflectionsRef = useRef<Set<string>>(new Set());
+
+  const handleNextReflection = useCallback(async () => {
+    // First cycle cleanly through curated gems without repeating
+    const nextIdx = (reflectionIdx + 1) % SANCTUARY_REFLECTIONS.length;
+    const curatedCount = seenReflectionsRef.current.size;
+
+    // After browsing a few gems (or alternating), pull real verified ayahs across all 114 surahs!
+    if (curatedCount >= 3 && Math.random() < 0.72) {
+      setLoadingReflection(true);
+      try {
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          const randSurah = 1 + Math.floor(Math.random() * SURAHS_META.length);
+          const verses = await getSurahVerses(randSurah);
+          const concise = verses.filter(
+            (v) => v.words.length >= 4 && v.words.length <= 24
+          );
+          if (concise.length === 0) continue;
+          const pick = concise[Math.floor(Math.random() * concise.length)];
+          const key = `${randSurah}:${pick.id}`;
+          if (seenReflectionsRef.current.has(key)) continue;
+          seenReflectionsRef.current.add(key);
+          const meta = getSurahMeta(randSurah);
+          setDynamicReflection({
+            surahNumber: randSurah,
+            ayahNumber: pick.id,
+            surahName: meta.name,
+            ayahText: pick.text,
+            note: CURATED_REFLECTION_NOTES[
+              Math.floor(Math.random() * CURATED_REFLECTION_NOTES.length)
+            ],
+          });
+          setLoadingReflection(false);
+          return;
+        }
+      } catch {
+        // Gracefully fall back to curated gems
+      } finally {
+        setLoadingReflection(false);
+      }
+    }
+
+    const gem = SANCTUARY_REFLECTIONS[nextIdx];
+    seenReflectionsRef.current.add(`${gem.surahNumber}:${gem.ayahNumber}`);
+    setDynamicReflection(null);
+    setReflectionIdx(nextIdx);
+  }, [reflectionIdx]);
 
   const [autoAdvance, setAutoAdvance] = useState<boolean>(() => {
     try {
@@ -1099,10 +1264,11 @@ export const ReelsPage: React.FC = () => {
   ];
 
   const activeSurahMeta = activeReel?.surahNumber ? getSurahMeta(activeReel.surahNumber) : null;
-  const reflection = SANCTUARY_REFLECTIONS[reflectionIdx % SANCTUARY_REFLECTIONS.length];
+  const reflection =
+    dynamicReflection || SANCTUARY_REFLECTIONS[reflectionIdx % SANCTUARY_REFLECTIONS.length];
 
   return (
-    <div className="fixed inset-0 lg:start-64 z-10 flex flex-col bg-[#05100D] pb-[calc(var(--bottom-chrome)+var(--safe-bottom))] lg:pb-0">
+    <div className="fixed inset-0 lg:start-[var(--rail-width)] transition-[inset-inline-start] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] z-10 flex flex-col bg-[#05100D] pb-[calc(var(--bottom-chrome)+var(--safe-bottom))] lg:pb-0">
       {/* Top Floating Bar (auto-hides during distraction-free Khushoo mode) */}
       <header
         className={`absolute top-0 inset-x-0 z-20 pt-[max(0.75rem,var(--safe-top))] px-3.5 pb-2 space-y-2 pointer-events-none transition-opacity duration-200 ${
@@ -1254,10 +1420,11 @@ export const ReelsPage: React.FC = () => {
                 <p className="text-xs text-white/80 leading-relaxed">{reflection.note}</p>
                 <button
                   type="button"
-                  onClick={() => setReflectionIdx((i) => (i + 1) % SANCTUARY_REFLECTIONS.length)}
-                  className="text-xs font-semibold text-[#F3DC99] hover:underline cursor-pointer inline-flex items-center gap-1.5 pt-1"
+                  disabled={loadingReflection}
+                  onClick={() => void handleNextReflection()}
+                  className="text-xs font-semibold text-[#F3DC99] hover:underline cursor-pointer inline-flex items-center gap-1.5 pt-1 disabled:opacity-60"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingReflection ? 'animate-spin' : ''}`} />
                   <span>آية أخرى للتأمل</span>
                 </button>
               </div>

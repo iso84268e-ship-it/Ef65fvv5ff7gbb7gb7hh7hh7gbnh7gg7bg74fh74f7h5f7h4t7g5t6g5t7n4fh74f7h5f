@@ -814,7 +814,7 @@ export const ReaderPage: React.FC<ReaderPageProps> = ({
 
       {/* Floating Return to Active Ayah Button */}
       {userScrolledAway && isCurrentPlayingSurah && isPlaying && (
-        <div className="fixed bottom-[calc(var(--bottom-chrome)+var(--miniplayer-height)+var(--safe-bottom)+1rem)] lg:bottom-[calc(var(--miniplayer-height)+1.25rem)] inset-x-0 flex justify-center pointer-events-none z-20">
+        <div className="fixed bottom-[calc(var(--bottom-chrome)+var(--miniplayer-height)+var(--safe-bottom)+1rem)] lg:bottom-[calc(var(--miniplayer-height)+1.5rem)] inset-x-0 lg:ps-[var(--rail-width)] flex justify-center pointer-events-none z-20">
           <div className="pointer-events-auto">
             <Button
               variant="primary"
