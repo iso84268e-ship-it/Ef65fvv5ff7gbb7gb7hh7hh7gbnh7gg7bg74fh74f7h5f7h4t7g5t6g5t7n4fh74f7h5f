@@ -33,6 +33,7 @@ import { QURAN_VERSION, getSurahMeta, getSurahVerses } from '../data/quranData';
 import {
   analyzeAudioBlob,
   arabicWordSimilarity,
+  autoHealSegmentsSequential,
   buildAssistedWordTimings,
   normalizeArabicForMatching,
   refineTimingWithSilenceValleys,
@@ -139,6 +140,7 @@ export const SyncStudioWorkspace: React.FC<SyncStudioWorkspaceProps> = ({
   );
   const [valleysMs, setValleysMs] = useState<number[]>([]);
   const [zoomLevel, setZoomLevel] = useState<1 | 2 | 4>(1);
+  const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
   const [snapToValleys, setSnapToValleys] = useState(true);
   const [nextAyahToTap, setNextAyahToTap] = useState<number>(1);
   const [tapActiveStartMs, setTapActiveStartMs] = useState<number | null>(null);
@@ -274,25 +276,70 @@ export const SyncStudioWorkspace: React.FC<SyncStudioWorkspaceProps> = ({
     });
   }, []);
 
-  const handleTogglePlay = () => {
+  const handleTogglePlay = useCallback(() => {
     const audio = audioRef.current;
     if (!audio) return;
     if (audio.paused) {
+      audio.playbackRate = playbackSpeed;
       audio.play().catch(() => {});
       setIsPlaying(true);
     } else {
       audio.pause();
       setIsPlaying(false);
     }
-  };
+  }, [playbackSpeed]);
 
-  const seekToMs = (ms: number) => {
-    const clamped = Math.max(0, Math.min(durationMs, ms));
+  const handleSetPlaybackSpeed = useCallback((speed: number) => {
+    setPlaybackSpeed(speed);
+    if (audioRef.current) {
+      audioRef.current.playbackRate = speed;
+    }
+  }, []);
+
+  const seekToMs = useCallback((ms: number) => {
+    const clamped = Math.max(0, Math.min(durationMs || ms, ms));
     setCurrentMs(clamped);
     if (audioRef.current) {
       audioRef.current.currentTime = clamped / 1000;
     }
-  };
+  }, [durationMs]);
+
+  const handleSkipAyah = useCallback(() => {
+    setNextAyahToTap((n) => Math.min(surahMeta.ayahCount, n + 1));
+    setStatusNotice({
+      type: 'info',
+      text: `تم تخطّي الآية والانتقال للآية ${toArabicDigits(Math.min(surahMeta.ayahCount, nextAyahToTap + 1), settings.digitsMode)}.`,
+    });
+  }, [surahMeta.ayahCount, nextAyahToTap, settings.digitsMode]);
+
+  const handleRepeatAyah = useCallback(() => {
+    setNextAyahToTap((n) => Math.max(1, n - 1));
+    setStatusNotice({
+      type: 'info',
+      text: `تم الرجوع لإعادة وسم الآية ${toArabicDigits(Math.max(1, nextAyahToTap - 1), settings.digitsMode)}.`,
+    });
+  }, [nextAyahToTap, settings.digitsMode]);
+
+  const handleDeleteLastSegment = useCallback(() => {
+    if (segments.length === 0) return;
+    const removed = segments[segments.length - 1];
+    const next = segments.slice(0, -1);
+    commitSegments(next);
+    if (removed.kind === 'ayah' && removed.ayahNumber) {
+      setNextAyahToTap(removed.ayahNumber);
+    }
+    setTapActiveStartMs(next.length > 0 ? next[next.length - 1].endMs : null);
+    setStatusNotice({ type: 'info', text: 'تم حذف آخر وسم — يمكنك إعادة وسمه فورًا.' });
+  }, [segments, commitSegments]);
+
+  const handleAutoHeal = useCallback(() => {
+    if (!segments.length) return;
+    commitSegments(autoHealSegmentsSequential(segments, durationMs));
+    setStatusNotice({
+      type: 'ok',
+      text: 'تم ترتيب المقاطع وإصلاح التداخلات تلقائيًا.',
+    });
+  }, [segments, durationMs, commitSegments]);
 
   const handleLiveTapMark = useCallback(() => {
     const rawPlayhead = audioRef.current ? audioRef.current.currentTime * 1000 : currentMs;
@@ -380,6 +427,24 @@ export const SyncStudioWorkspace: React.FC<SyncStudioWorkspaceProps> = ({
       if (e.code === 'Space') {
         e.preventDefault();
         handleLiveTapMark();
+      } else if (e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        handleTogglePlay();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        seekToMs(currentMs - 2000);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        seekToMs(currentMs + 2000);
+      } else if (e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleSkipAyah();
+      } else if (e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        handleRepeatAyah();
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        handleDeleteLastSegment();
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         handleUndo();
@@ -387,7 +452,17 @@ export const SyncStudioWorkspace: React.FC<SyncStudioWorkspaceProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, handleLiveTapMark, handleUndo]);
+  }, [
+    isOpen,
+    handleLiveTapMark,
+    handleTogglePlay,
+    seekToMs,
+    currentMs,
+    handleSkipAyah,
+    handleRepeatAyah,
+    handleDeleteLastSegment,
+    handleUndo,
+  ]);
 
   const handleAnalyzeLocalFile = async (file?: File) => {
     if (!file) return;
@@ -1078,7 +1153,7 @@ export const SyncStudioWorkspace: React.FC<SyncStudioWorkspaceProps> = ({
         {/* Waveform + Controls */}
         <Surface variant="elevated" padding="md" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="primary"
                 size="sm"
@@ -1091,12 +1166,28 @@ export const SyncStudioWorkspace: React.FC<SyncStudioWorkspaceProps> = ({
                 }
                 onClick={handleTogglePlay}
               >
-                {isPlaying ? 'إيقاف' : 'تشغيل'}
+                {isPlaying ? 'إيقاف (P)' : 'تشغيل (P)'}
               </Button>
               <span className="text-xs font-semibold tabular-nums text-[var(--ink)]" dir="ltr">
                 {formatPreciseClockMs(currentMs, settings.digitsMode)} /{' '}
                 {formatPreciseClockMs(durationMs, settings.digitsMode)}
               </span>
+              <div className="flex items-center gap-0.5 bg-[var(--surface-2)] border border-[var(--line)] rounded-sm p-0.5" dir="ltr">
+                {[0.75, 1, 1.25, 1.5, 2].map((sp) => (
+                  <button
+                    key={sp}
+                    type="button"
+                    onClick={() => handleSetPlaybackSpeed(sp)}
+                    className={`px-2 py-0.5 rounded-sm text-[11px] font-semibold cursor-pointer ${
+                      playbackSpeed === sp
+                        ? 'bg-[var(--primary)] text-[var(--on-primary)]'
+                        : 'text-[var(--ink-2)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {sp}x
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -1235,18 +1326,38 @@ export const SyncStudioWorkspace: React.FC<SyncStudioWorkspaceProps> = ({
             </div>
           )}
 
-          <div className="p-3 rounded-md bg-[var(--surface-2)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                variant="primary"
-                size="md"
-                icon={<Sparkles className="w-4 h-4" />}
-                onClick={handleLiveTapMark}
-              >
-                {tapActiveStartMs === null
-                  ? `بدء / وسم الآية ${toArabicDigits(nextAyahToTap, settings.digitsMode)} (مسافة)`
-                  : `إغلاق الآية ${toArabicDigits(nextAyahToTap, settings.digitsMode)} وبدء التالية`}
-              </Button>
+          <div className="p-3 rounded-md bg-[var(--surface-2)] border border-[var(--line)] space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="primary"
+                  size="md"
+                  icon={<Sparkles className="w-4 h-4" />}
+                  onClick={handleLiveTapMark}
+                >
+                  {tapActiveStartMs === null
+                    ? `وسم الآية ${toArabicDigits(nextAyahToTap, settings.digitsMode)} (مسافة)`
+                    : `إغلاق الآية ${toArabicDigits(nextAyahToTap, settings.digitsMode)} وبدء التالية`}
+                </Button>
+                <div className="flex items-center gap-1.5">
+                  <label className="text-xs text-[var(--ink-2)]" htmlFor="sync-jump-ayah">
+                    آية:
+                  </label>
+                  <select
+                    id="sync-jump-ayah"
+                    value={nextAyahToTap}
+                    onChange={(e) => setNextAyahToTap(Number(e.target.value) || 1)}
+                    className="h-9 px-2 rounded-sm bg-[var(--surface)] border border-[var(--line)] text-xs font-semibold text-[var(--ink)]"
+                  >
+                    {Array.from({ length: surahMeta.ayahCount }, (_, i) => i + 1).map((n) => (
+                      <option key={n} value={n}>
+                        {toArabicDigits(n, settings.digitsMode)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
               <div className="flex items-center gap-2">
                 <Switch
                   checked={snapToValleys}
@@ -1259,31 +1370,59 @@ export const SyncStudioWorkspace: React.FC<SyncStudioWorkspaceProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Upload className="w-4 h-4" />}
-                onClick={() => importFileRef.current?.click()}
-              >
-                استيراد JSON/VTT
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Download className="w-4 h-4" />}
-                onClick={handleExportJson}
-              >
-                JSON
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Download className="w-4 h-4" />}
-                onClick={handleExportVtt}
-              >
-                VTT
-              </Button>
+            {/* Fast mistake-recovery row */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--line)]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button variant="secondary" size="sm" onClick={handleRepeatAyah}>
+                  إعادة آية (R)
+                </Button>
+                <Button variant="secondary" size="sm" onClick={handleSkipAyah}>
+                  تخطّي آية (S)
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={segments.length === 0}
+                  onClick={handleDeleteLastSegment}
+                >
+                  حذف آخر وسم
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={segments.length === 0}
+                  onClick={handleAutoHeal}
+                >
+                  إصلاح التداخلات
+                </Button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<Upload className="w-4 h-4" />}
+                  onClick={() => importFileRef.current?.click()}
+                >
+                  استيراد JSON/VTT
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<Download className="w-4 h-4" />}
+                  onClick={handleExportJson}
+                >
+                  JSON
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<Download className="w-4 h-4" />}
+                  onClick={handleExportVtt}
+                >
+                  VTT
+                </Button>
+              </div>
             </div>
           </div>
         </Surface>

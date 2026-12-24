@@ -265,7 +265,14 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(NativeAdhanPlugin.class);
         registerPlugin(NativeGoogleAuthPlugin.class);
+        registerPlugin(DeltaUpdatePlugin.class);
         super.onCreate(savedInstanceState);
+
+        // If a verified lightweight delta bundle is installed, serve UI from it in-place
+        String otaPath = DeltaUpdatePlugin.getActiveOtaPathIfValid(this);
+        if (otaPath != null && bridge != null) {
+            bridge.setServerBasePath(otaPath);
+        }
 
         Window window = getWindow();
         WindowCompat.setDecorFitsSystemWindows(window, false);
@@ -402,10 +409,11 @@ function main() {
   fs.mkdirSync(javaDstDir, { recursive: true });
   fs.writeFileSync(path.join(javaDstDir, 'MainActivity.java'), buildMainActivityJava(), 'utf8');
 
-  // Bundle ALL local Adhan & spoken Azkar MP3s into Android res/raw/ for instant zero-lag offline playback
+  // Bundle local Adhan MP3s into Android res/raw/ for instant zero-lag offline playback.
+  // Spoken Azkar MP3s are intentionally excluded so Azkar reminders remain silent text-only.
   const rawDstDir = path.join(root, 'android/app/src/main/res/raw');
   const adhanAudioCount = copyDirectoryFiles(path.join(root, 'public/audio/adhan'), rawDstDir, '.mp3');
-  const azkarAudioCount = copyDirectoryFiles(path.join(root, 'public/audio/azkar'), rawDstDir, '.mp3');
+  const azkarAudioCount = 0;
 
   // Bundled Quran recitations remain strictly inside WebView assets (dist/audio/recitations/) to avoid duplicating bytes in APK
   const recitationsSrcDir = path.join(root, 'public/audio/recitations');

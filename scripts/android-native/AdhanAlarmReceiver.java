@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.os.PowerManager;
 
 import androidx.core.content.ContextCompat;
 
@@ -42,6 +43,10 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
             String body = intent.getStringExtra(AdhanPlaybackService.EXTRA_BODY);
             String resName = intent.getStringExtra(AdhanPlaybackService.EXTRA_RES_NAME);
             String route = intent.getStringExtra(AdhanPlaybackService.EXTRA_ROUTE);
+            String prayerKey = intent.getStringExtra(AdhanPlaybackService.EXTRA_PRAYER_KEY);
+            if (resName == null || resName.isEmpty() || (!"fajr".equals(prayerKey) && resName.contains("fajr"))) {
+                resName = "adhan_minshawi";
+            }
             long snoozeAt = System.currentTimeMillis() + 5 * 60_000L;
 
             scheduleSingleAlarm(
@@ -50,9 +55,10 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
                 snoozeAt,
                 title != null ? "تذكير: " + title : "تذكير بالأذان",
                 body != null ? body : "حيّ على الصلاة · حيّ على الفلاح",
-                resName != null ? resName : "adhan_alafasy_fajr",
+                resName,
                 route != null ? route : "/prayer",
-                "adhan"
+                "adhan",
+                prayerKey != null ? prayerKey : ""
             );
             return;
         }
@@ -66,16 +72,42 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
         }
 
         if (ACTION_FIRE.equals(action)) {
+            String kind = intent.getStringExtra(AdhanPlaybackService.EXTRA_KIND);
+            if ("azkar".equals(kind)) {
+                return;
+            }
+            String prayerKey = intent.getStringExtra(AdhanPlaybackService.EXTRA_PRAYER_KEY);
+            String resName = intent.getStringExtra(AdhanPlaybackService.EXTRA_RES_NAME);
+            if (resName == null || resName.isEmpty() || (!"fajr".equals(prayerKey) && resName.contains("fajr"))) {
+                resName = "adhan_minshawi";
+            }
+
+            // Brief wake lock bridges the gap between BroadcastReceiver return and Service.onStartCommand
+            PowerManager.WakeLock handoffLock = null;
+            try {
+                PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    handoffLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "fareed:adhan_handoff");
+                    handoffLock.setReferenceCounted(false);
+                    handoffLock.acquire(15_000L);
+                }
+            } catch (Exception ignored) {}
+
             Intent svc = new Intent(context, AdhanPlaybackService.class);
             svc.setAction(AdhanPlaybackService.ACTION_PLAY);
-            svc.putExtra(AdhanPlaybackService.EXTRA_RES_NAME, intent.getStringExtra(AdhanPlaybackService.EXTRA_RES_NAME));
+            svc.putExtra(AdhanPlaybackService.EXTRA_RES_NAME, resName);
             svc.putExtra(AdhanPlaybackService.EXTRA_TITLE, intent.getStringExtra(AdhanPlaybackService.EXTRA_TITLE));
             svc.putExtra(AdhanPlaybackService.EXTRA_BODY, intent.getStringExtra(AdhanPlaybackService.EXTRA_BODY));
             svc.putExtra(AdhanPlaybackService.EXTRA_ROUTE, intent.getStringExtra(AdhanPlaybackService.EXTRA_ROUTE));
-            svc.putExtra(AdhanPlaybackService.EXTRA_KIND, intent.getStringExtra(AdhanPlaybackService.EXTRA_KIND));
+            svc.putExtra(AdhanPlaybackService.EXTRA_KIND, "adhan");
+            svc.putExtra(AdhanPlaybackService.EXTRA_PRAYER_KEY, prayerKey != null ? prayerKey : "");
             try {
                 ContextCompat.startForegroundService(context, svc);
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+                try {
+                    if (handoffLock != null && handoffLock.isHeld()) handoffLock.release();
+                } catch (Exception ignored2) {}
+            }
         }
     }
 
@@ -88,17 +120,25 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject obj = arr.optJSONObject(i);
                 if (obj == null) continue;
+                String kind = obj.optString("kind", "adhan");
+                if ("azkar".equals(kind)) continue;
                 long atMs = obj.optLong("atMs", 0);
                 if (atMs <= now + 3_000L) continue;
+                String prayerKey = obj.optString("prayerKey", "");
+                String resName = obj.optString("resName", "adhan_minshawi");
+                if (!"fajr".equals(prayerKey) && resName.contains("fajr")) {
+                    resName = "adhan_minshawi";
+                }
                 scheduleSingleAlarm(
                     context,
                     obj.optInt("id", 2000 + i),
                     atMs,
                     obj.optString("title", "حان وقت الأذان"),
                     obj.optString("body", "حيّ على الصلاة"),
-                    obj.optString("resName", "adhan_alafasy_fajr"),
+                    resName,
                     obj.optString("route", "/prayer"),
-                    obj.optString("kind", "adhan")
+                    kind,
+                    prayerKey
                 );
             }
         } catch (Exception ignored) {}
@@ -114,16 +154,37 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
         String route,
         String kind
     ) {
+        return scheduleSingleAlarm(context, id, atMs, title, body, resName, route, kind, "");
+    }
+
+    public static boolean scheduleSingleAlarm(
+        Context context,
+        int id,
+        long atMs,
+        String title,
+        String body,
+        String resName,
+        String route,
+        String kind,
+        String prayerKey
+    ) {
         AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return false;
+        if ("azkar".equals(kind)) return true;
+
+        String safeResName = (resName == null || resName.isEmpty()) ? "adhan_minshawi" : resName;
+        if (!"fajr".equals(prayerKey) && safeResName.contains("fajr")) {
+            safeResName = "adhan_minshawi";
+        }
 
         Intent intent = new Intent(context, AdhanAlarmReceiver.class);
         intent.setAction(ACTION_FIRE);
         intent.putExtra(AdhanPlaybackService.EXTRA_TITLE, title);
         intent.putExtra(AdhanPlaybackService.EXTRA_BODY, body);
-        intent.putExtra(AdhanPlaybackService.EXTRA_RES_NAME, resName);
+        intent.putExtra(AdhanPlaybackService.EXTRA_RES_NAME, safeResName);
         intent.putExtra(AdhanPlaybackService.EXTRA_ROUTE, route);
         intent.putExtra(AdhanPlaybackService.EXTRA_KIND, kind);
+        intent.putExtra(AdhanPlaybackService.EXTRA_PRAYER_KEY, prayerKey != null ? prayerKey : "");
 
         PendingIntent pi = PendingIntent.getBroadcast(
             context,

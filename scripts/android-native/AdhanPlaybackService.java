@@ -31,6 +31,7 @@ public class AdhanPlaybackService extends Service {
     public static final String EXTRA_BODY = "body";
     public static final String EXTRA_ROUTE = "route";
     public static final String EXTRA_KIND = "kind";
+    public static final String EXTRA_PRAYER_KEY = "prayerKey";
 
     private MediaPlayer mediaPlayer;
     private PowerManager.WakeLock wakeLock;
@@ -62,22 +63,27 @@ public class AdhanPlaybackService extends Service {
         String body = intent.getStringExtra(EXTRA_BODY);
         String route = intent.getStringExtra(EXTRA_ROUTE);
         String kind = intent.getStringExtra(EXTRA_KIND);
+        String prayerKey = intent.getStringExtra(EXTRA_PRAYER_KEY);
 
-        boolean isAzkar = "azkar".equals(kind);
-        if (resName == null || resName.isEmpty()) {
-            resName = isAzkar ? "azkar_evening" : "adhan_alafasy_fajr";
+        if ("azkar".equals(kind)) {
+            stopAndFinish();
+            return START_NOT_STICKY;
+        }
+
+        if (resName == null || resName.isEmpty() || (!"fajr".equals(prayerKey) && resName.contains("fajr"))) {
+            resName = "adhan_minshawi";
         }
         if (title == null || title.isEmpty()) {
-            title = isAzkar ? "تذكير بالأذكار" : "حان وقت الأذان";
+            title = "حان وقت الأذان";
         }
         if (body == null || body.isEmpty()) {
-            body = isAzkar ? "رطّب لسانك بذكر الله" : "حيّ على الصلاة · حيّ على الفلاح";
+            body = "حيّ على الصلاة · حيّ على الفلاح";
         }
         if (route == null || route.isEmpty()) {
-            route = isAzkar ? "/azkar/morning" : "/prayer";
+            route = "/prayer";
         }
 
-        Notification notification = buildNotification(title, body, route, resName, isAzkar);
+        Notification notification = buildNotification(title, body, route, resName, prayerKey, false);
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
@@ -107,10 +113,10 @@ public class AdhanPlaybackService extends Service {
 
         NotificationChannel channel = new NotificationChannel(
             CHANNEL_ID,
-            "الأذان وتذكيرات الأذكار الصوتية",
+            "الأذان",
             NotificationManager.IMPORTANCE_HIGH
         );
-        channel.setDescription("تشغيل الأذان كاملًا وتذكيرات الأذكار الصوتية حتى عند إغلاق التطبيق");
+        channel.setDescription("تشغيل الأذان كاملًا حتى عند إغلاق التطبيق");
         channel.setSound(null, null); // Audio is played directly by MediaPlayer so nothing overlaps
         channel.enableVibration(true);
         channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
@@ -123,6 +129,7 @@ public class AdhanPlaybackService extends Service {
         String body,
         String route,
         String resName,
+        String prayerKey,
         boolean isAzkar
     ) {
         Intent openIntent = new Intent(this, MainActivity.class);
@@ -159,7 +166,7 @@ public class AdhanPlaybackService extends Service {
             .setContentIntent(openPending)
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
-                isAzkar ? "إيقاف" : "إيقاف الأذان",
+                "إيقاف الأذان",
                 stopPending
             );
 
@@ -170,6 +177,7 @@ public class AdhanPlaybackService extends Service {
             snoozeIntent.putExtra(EXTRA_BODY, body);
             snoozeIntent.putExtra(EXTRA_RES_NAME, resName);
             snoozeIntent.putExtra(EXTRA_ROUTE, route);
+            snoozeIntent.putExtra(EXTRA_PRAYER_KEY, prayerKey != null ? prayerKey : "");
             PendingIntent snoozePending = PendingIntent.getBroadcast(
                 this,
                 704,
@@ -250,7 +258,7 @@ public class AdhanPlaybackService extends Service {
         int rawId = getResources().getIdentifier(resName, "raw", getPackageName());
         if (rawId == 0) {
             rawId = getResources().getIdentifier(
-                isAzkar ? "azkar_evening" : "adhan_alafasy_fajr",
+                "adhan_minshawi",
                 "raw",
                 getPackageName()
             );

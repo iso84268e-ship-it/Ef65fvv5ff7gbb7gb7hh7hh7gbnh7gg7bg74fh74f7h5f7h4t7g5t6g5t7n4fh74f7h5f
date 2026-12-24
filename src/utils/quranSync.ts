@@ -233,7 +233,7 @@ export function validateRecitationTiming(
         level: 'error',
         segmentIndex: idx,
         ayahNumber: seg.ayahNumber,
-        message: `تداخل زمني في المقطع رقم ${idx + 1} مع المقطع السابق.`,
+        message: `تداخل زمني في المقطع رقم ${idx + 1} (${prevEnd - seg.startMs} مللي ثانية) — اضغط «إصلاح التداخلات» لضبطه فورًا.`,
       });
     }
     prevEnd = Math.max(prevEnd, seg.endMs);
@@ -255,11 +255,11 @@ export function validateRecitationTiming(
       let prevWEnd = seg.startMs - 10;
       for (const w of seg.words) {
         if (w.endMs <= w.startMs || w.startMs < prevWEnd) {
-          errors.push({
-            level: 'error',
+          warnings.push({
+            level: 'warning',
             segmentIndex: idx,
             ayahNumber: seg.ayahNumber,
-            message: `تداخل أو ترتيب خاطئ في توقيت الكلمة ${w.wordIndex + 1} داخل الآية ${seg.ayahNumber ?? ''}.`,
+            message: `ترتيب غير دقيق في توقيت الكلمة ${w.wordIndex + 1} داخل الآية ${seg.ayahNumber ?? ''} — لن يمنع الحفظ.`,
           });
           break;
         }
@@ -271,7 +271,7 @@ export function validateRecitationTiming(
   if (expectedAyahCount > 0 && coveredAyahs.size < expectedAyahCount) {
     warnings.push({
       level: 'warning',
-      message: `تمت تغطية ${coveredAyahs.size} آية من أصل ${expectedAyahCount} آيات في السورة.`,
+      message: `تمت تغطية ${coveredAyahs.size} آية من أصل ${expectedAyahCount} آيات (يمكنك الحفظ الآن أو استكمال الباقي لاحقًا).`,
     });
   }
 
@@ -284,6 +284,49 @@ export function validateRecitationTiming(
     warnings,
     coverageRatio,
   };
+}
+
+/**
+ * One-tap sequential fixer: sorts segments by startMs, eliminates small overlaps,
+ * clamps within durationMs, and keeps every segment playable (startMs < endMs).
+ */
+export function autoHealSegmentsSequential(
+  segments: TimingSegment[],
+  durationMs: number
+): TimingSegment[] {
+  if (!segments.length) return [];
+  const sorted = [...segments].sort((a, b) => a.startMs - b.startMs);
+  const cap = durationMs > 0 ? Math.round(durationMs) : 0;
+  let lastEnd = 0;
+
+  return sorted.map((seg) => {
+    const startMs = Math.max(lastEnd, Math.max(0, Math.round(seg.startMs)));
+    let endMs = Math.max(startMs + 200, Math.round(seg.endMs));
+    if (cap > 0 && endMs > cap) {
+      endMs = Math.max(startMs + 100, cap);
+    }
+    lastEnd = endMs;
+    const healed: TimingSegment = {
+      ...seg,
+      startMs,
+      endMs,
+    };
+    if (healed.words && healed.words.length > 0) {
+      let wCursor = startMs;
+      const wordSpan = Math.max(healed.words.length * 40, endMs - startMs);
+      const step = wordSpan / healed.words.length;
+      healed.words = healed.words.map((w, idx) => {
+        const ws = Math.round(wCursor);
+        const we =
+          idx === healed.words!.length - 1
+            ? endMs
+            : Math.min(endMs, Math.max(ws + 40, Math.round(wCursor + step)));
+        wCursor = we;
+        return { ...w, startMs: ws, endMs: we };
+      });
+    }
+    return healed;
+  });
 }
 
 /**

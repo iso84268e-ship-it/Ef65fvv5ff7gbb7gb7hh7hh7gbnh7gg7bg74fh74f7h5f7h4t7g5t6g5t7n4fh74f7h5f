@@ -26,6 +26,8 @@ export interface LocalAzkarAudioClip {
   route: string;
 }
 
+export const ADHAN_RATINGS_STORAGE_KEY = 'fareed_adhan_voice_ratings_v1';
+
 export const LOCAL_AZKAR_AUDIO: Record<'morning' | 'evening' | 'sleep' | 'reminder', LocalAzkarAudioClip> = {
   morning: {
     id: 'morning',
@@ -39,42 +41,29 @@ export const LOCAL_AZKAR_AUDIO: Record<'morning' | 'evening' | 'sleep' | 'remind
     id: 'evening',
     title: 'أذكار المساء',
     body: 'أمسينا وأمسى الملك لله — طمئن قلبك بذكر الله',
-    resName: 'azkar_evening',
-    audioUrl: localAssetUrl('audio/azkar/azkar_evening.mp3'),
+    resName: '',
+    audioUrl: '',
     route: '/azkar/evening',
   },
   sleep: {
     id: 'sleep',
     title: 'أذكار النوم',
     body: 'باسمك ربي وضعت جنبي وبك أرفعه',
-    resName: 'azkar_sleep',
-    audioUrl: localAssetUrl('audio/azkar/azkar_sleep.mp3'),
+    resName: '',
+    audioUrl: '',
     route: '/azkar/sleep',
   },
   reminder: {
     id: 'reminder',
     title: 'تذكير بالصلاة',
     body: 'حيّ على الصلاة · حيّ على الفلاح',
-    resName: 'adhan_reminder',
-    audioUrl: localAssetUrl('audio/azkar/adhan_reminder.mp3'),
+    resName: '',
+    audioUrl: '',
     route: '/prayer',
   },
 };
 
 export const DEFAULT_ADHAN_VOICES: AdhanVoice[] = [
-  {
-    id: 'alafasy_fajr',
-    name: 'الشيخ مشاري راشد العفاسي — أذان الفجر',
-    muezzin: 'مشاري راشد العفاسي',
-    location: 'الكويت · أذان كامل محلي بدون نت',
-    category: 'gulf',
-    audioUrl: localAssetUrl('audio/adhan/adhan_alafasy_fajr.mp3'),
-    localResName: 'adhan_alafasy_fajr',
-    isLocal: true,
-    enabled: true,
-    isDefault: true,
-    isBuiltIn: true,
-  },
   {
     id: 'minshawi',
     name: 'الشيخ محمد صديق المنشاوي',
@@ -85,7 +74,22 @@ export const DEFAULT_ADHAN_VOICES: AdhanVoice[] = [
     localResName: 'adhan_minshawi',
     isLocal: true,
     enabled: true,
+    isDefault: true,
     isBuiltIn: true,
+    fajrOnly: false,
+  },
+  {
+    id: 'alafasy_fajr',
+    name: 'الشيخ مشاري راشد العفاسي — أذان الفجر',
+    muezzin: 'مشاري راشد العفاسي',
+    location: 'الكويت · خاص بالفجر (الصلاة خير من النوم)',
+    category: 'gulf',
+    audioUrl: localAssetUrl('audio/adhan/adhan_alafasy_fajr.mp3'),
+    localResName: 'adhan_alafasy_fajr',
+    isLocal: true,
+    enabled: true,
+    isBuiltIn: true,
+    fajrOnly: true,
   },
   {
     id: 'qatami',
@@ -98,18 +102,20 @@ export const DEFAULT_ADHAN_VOICES: AdhanVoice[] = [
     isLocal: true,
     enabled: true,
     isBuiltIn: true,
+    fajrOnly: false,
   },
   {
     id: 'makkah_fajr',
     name: 'المسجد الحرام — أذان الفجر',
     muezzin: 'أذان الحرم المكي',
-    location: 'مكة المكرمة · أذان كامل محلي بدون نت',
+    location: 'مكة المكرمة · خاص بالفجر (الصلاة خير من النوم)',
     category: 'haramain',
     audioUrl: localAssetUrl('audio/adhan/adhan_makkah_fajr.mp3'),
     localResName: 'adhan_makkah_fajr',
     isLocal: true,
     enabled: true,
     isBuiltIn: true,
+    fajrOnly: true,
   },
   {
     id: 'issam_bukhari',
@@ -268,13 +274,32 @@ export function isValidAdhanAudioUrl(url: string): boolean {
   }
 }
 
+export function isFajrOnlyVoice(voice: AdhanVoice | null | undefined): boolean {
+  if (!voice) return false;
+  if (typeof voice.fajrOnly === 'boolean') return voice.fajrOnly;
+  const text = `${voice.id || ''} ${voice.localResName || ''} ${voice.name || ''}`.toLowerCase();
+  return text.includes('fajr') || text.includes('الفجر');
+}
+
 export function resolveLocalFallbackResName(voice: AdhanVoice | null | undefined): string {
   if (voice?.localResName) return voice.localResName;
   if (voice?.id) {
     const localMatch = DEFAULT_ADHAN_VOICES.find((v) => v.id === voice.id && v.localResName);
     if (localMatch?.localResName) return localMatch.localResName;
   }
-  return 'adhan_alafasy_fajr';
+  return 'adhan_minshawi';
+}
+
+export function resolveLocalAdhanResNameForPrayer(
+  voice: AdhanVoice | null | undefined,
+  prayerKey?: string | null
+): string {
+  const candidate = resolveLocalFallbackResName(voice);
+  const isFajr = prayerKey === 'fajr';
+  if (!isFajr && (candidate.includes('fajr') || isFajrOnlyVoice(voice))) {
+    return 'adhan_minshawi';
+  }
+  return candidate;
 }
 
 export function mergeAdhanVoices(cloudVoices: AdhanVoice[]): AdhanVoice[] {
@@ -352,6 +377,81 @@ export function resolveActiveAdhanVoice(
     const match = pool.find((v) => v.id === targetId);
     if (match) return match;
   }
-  const cloudDefault = pool.find((v) => v.isDefault);
-  return cloudDefault || pool[0] || DEFAULT_ADHAN_VOICES[0];
+  const cloudDefault = pool.find((v) => v.isDefault && !isFajrOnlyVoice(v));
+  const nonFajrFallback = pool.find((v) => !isFajrOnlyVoice(v));
+  return cloudDefault || nonFajrFallback || pool[0] || DEFAULT_ADHAN_VOICES[0];
+}
+
+/**
+ * Resolves the exact muezzin voice for a specific prayer:
+ * - Fajr may use an explicitly assigned Fajr voice (defaults to alafasy_fajr if user hasn't picked one for Fajr).
+ * - Dhuhr / Asr / Maghrib / Isha NEVER use a Fajr-only voice («الصلاة خير من النوم»).
+ */
+export function resolveAdhanVoiceForPrayer(
+  voices: AdhanVoice[],
+  preferredId: string | null | undefined,
+  prayerKey: string,
+  perPrayerVoiceIds?: Partial<Record<string, string>>
+): AdhanVoice {
+  const enabledVoices = voices.filter((v) => v.enabled !== false);
+  const pool = enabledVoices.length > 0 ? enabledVoices : DEFAULT_ADHAN_VOICES;
+  const isFajr = prayerKey === 'fajr';
+
+  const assignedId = perPrayerVoiceIds?.[prayerKey];
+  if (assignedId) {
+    const assigned = pool.find((v) => v.id === assignedId);
+    if (assigned && (isFajr || !isFajrOnlyVoice(assigned))) {
+      return assigned;
+    }
+  }
+
+  const base = resolveActiveAdhanVoice(pool, preferredId);
+  if (isFajr) {
+    return base;
+  }
+
+  if (!isFajrOnlyVoice(base)) {
+    return base;
+  }
+
+  const safeNonFajr =
+    pool.find((v) => v.id === 'minshawi' && !isFajrOnlyVoice(v)) ||
+    pool.find((v) => v.isDefault && !isFajrOnlyVoice(v)) ||
+    pool.find((v) => !isFajrOnlyVoice(v));
+  return safeNonFajr || DEFAULT_ADHAN_VOICES[0];
+}
+
+export function getAdhanVoiceRatings(): Record<string, number> {
+  if (typeof localStorage === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(ADHAN_RATINGS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const clean: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n >= 1 && n <= 5) {
+        clean[k] = Math.round(n);
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+export function setAdhanVoiceRating(voiceId: string, stars: number): Record<string, number> {
+  const current = getAdhanVoiceRatings();
+  const clamped = Math.max(0, Math.min(5, Math.round(stars)));
+  if (clamped === 0) {
+    delete current[voiceId];
+  } else {
+    current[voiceId] = clamped;
+  }
+  try {
+    localStorage.setItem(ADHAN_RATINGS_STORAGE_KEY, JSON.stringify(current));
+  } catch {
+    // ignore storage errors
+  }
+  return current;
 }

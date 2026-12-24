@@ -16,6 +16,7 @@ import {
   Search,
   SlidersHorizontal,
   Square,
+  Star,
   Volume2,
 } from 'lucide-react';
 import {
@@ -39,8 +40,12 @@ import {
 } from '../services/notificationPlanner';
 import {
   ADHAN_CATEGORY_LABELS,
+  getAdhanVoiceRatings,
+  isFajrOnlyVoice,
   resolveActiveAdhanVoice,
-  resolveLocalFallbackResName,
+  resolveAdhanVoiceForPrayer,
+  resolveLocalAdhanResNameForPrayer,
+  setAdhanVoiceRating,
 } from '../data/adhanVoices';
 import {
   getNativeAlarmPermissions,
@@ -96,7 +101,11 @@ export const PrayerTimesPage: React.FC = () => {
   const [citySheetOpen, setCitySheetOpen] = useState(false);
   const [methodSheetOpen, setMethodSheetOpen] = useState(false);
   const [adhanSheetOpen, setAdhanSheetOpen] = useState(false);
-  const [adhanCategory, setAdhanCategory] = useState<'all' | AdhanCategory>('all');
+  const [adhanCategory, setAdhanCategory] = useState<'all' | 'top_rated' | AdhanCategory>('all');
+  const [adhanTargetPrayer, setAdhanTargetPrayer] = useState<'default' | PrayerNameKey>('default');
+  const [voiceRatings, setVoiceRatings] = useState<Record<string, number>>(() =>
+    getAdhanVoiceRatings()
+  );
   const [adhanState, setAdhanState] = useState<AdhanPlaybackState>(() => adhanEngine.getState());
   const [cityQuery, setCityQuery] = useState('');
   const [cityResults, setCityResults] = useState<PrayerCity[]>([]);
@@ -125,13 +134,28 @@ export const PrayerTimesPage: React.FC = () => {
     [adhanVoices, selectedAdhanVoiceId]
   );
 
-  const filteredAdhanVoices = useMemo(
-    () =>
-      adhanCategory === 'all'
-        ? enabledAdhanVoices
-        : enabledAdhanVoices.filter((v) => v.category === adhanCategory),
-    [enabledAdhanVoices, adhanCategory]
-  );
+  const isTargetNonFajr =
+    adhanTargetPrayer !== 'default' && adhanTargetPrayer !== 'fajr';
+
+  const filteredAdhanVoices = useMemo(() => {
+    const base = enabledAdhanVoices.filter((v) =>
+      isTargetNonFajr ? !isFajrOnlyVoice(v) : true
+    );
+    if (adhanCategory === 'top_rated') {
+      return [...base].sort((a, b) => (voiceRatings[b.id] || 0) - (voiceRatings[a.id] || 0));
+    }
+    return adhanCategory === 'all'
+      ? base
+      : base.filter((v) => v.category === adhanCategory);
+  }, [enabledAdhanVoices, adhanCategory, isTargetNonFajr, voiceRatings]);
+
+  const handleRateVoice = (voiceId: string, stars: number) => {
+    const current = voiceRatings[voiceId] || 0;
+    const nextStars = current === stars ? 0 : stars;
+    const updated = setAdhanVoiceRating(voiceId, nextStars);
+    setVoiceRatings(updated);
+    triggerHaptic('light', settings.hapticsEnabled);
+  };
 
   const [nativePerms, setNativePerms] = useState<NativeAlarmPermissions | null>(null);
 
@@ -140,15 +164,23 @@ export const PrayerTimesPage: React.FC = () => {
     void getNativeAlarmPermissions().then(setNativePerms);
   }, []);
 
-  const handleTestAdhanAlert = async () => {
+  const handleTestAdhanAlert = async (prayerKey: PrayerNameKey = 'dhuhr') => {
     triggerHaptic('medium', settings.hapticsEnabled);
+    const voiceForTest = resolveAdhanVoiceForPrayer(
+      adhanVoices,
+      selectedAdhanVoiceId,
+      prayerKey,
+      prefs.prayerVoiceIds
+    );
+    const prayerLabel = PRAYER_LIST.find((p) => p.key === prayerKey)?.label || prayerData.nextPrayer;
     if (isAndroidNative()) {
       const ok = await playNativeLocalAlarm({
-        resName: resolveLocalFallbackResName(activeAdhanVoice),
-        title: `حان وقت الأذان (تجربة) · ${prayerData.nextPrayer}`,
-        body: `${activeAdhanVoice.name} · أذان كامل محلي بأزرار إيقاف وتأجيل`,
+        resName: resolveLocalAdhanResNameForPrayer(voiceForTest, prayerKey),
+        title: `حان وقت الأذان (تجربة) · ${prayerLabel}`,
+        body: `${voiceForTest.name} · أذان كامل محلي بأزرار إيقاف وتأجيل`,
         route: '/prayer',
         kind: 'adhan',
+        prayerKey,
       });
       if (ok) {
         showToast('بدأ تشغيل الأذان المحلي الكامل في شريط الإشعارات — يمكنك الإيقاف أو التأجيل منه.', 'success');
@@ -157,11 +189,11 @@ export const PrayerTimesPage: React.FC = () => {
     }
     const notifShown = await triggerWebAdhanNotification(
       'حان وقت الأذان (تجربة)',
-      `${activeAdhanVoice.name} · تحكم بالإيقاف أو التأجيل من الشريط`,
+      `${voiceForTest.name} · تحكم بالإيقاف أو التأجيل من الشريط`,
       { onClick: () => navigate('/prayer') }
     );
-    const playback = await adhanEngine.playAdhan(activeAdhanVoice, {
-      label: `تجربة: ${prayerData.nextPrayer}`,
+    const playback = await adhanEngine.playAdhan(voiceForTest, {
+      label: `تجربة: ${prayerLabel}`,
       isTest: true,
     });
     if (playback.blocked) {
@@ -396,19 +428,45 @@ export const PrayerTimesPage: React.FC = () => {
           </Button>
         </div>
 
-        {/* Prayer Times Table */}
+        {/* Prayer Times Table with per-prayer offset & assigned muezzin */}
         <ListGroup>
           {PRAYER_LIST.map((item) => {
             const timeValue = prayerData[item.key];
             const isNext = prayerData.nextPrayer.startsWith(item.label);
             const notifEnabled = Boolean(prefs.enabledPrayers[item.key]);
+            const offsetMin = prefs.offsets[item.key] || 0;
+            const assignedVoice =
+              item.key !== 'sunrise'
+                ? resolveAdhanVoiceForPrayer(
+                    adhanVoices,
+                    selectedAdhanVoiceId,
+                    item.key,
+                    prefs.prayerVoiceIds
+                  )
+                : null;
+            const subtitleParts: string[] = [];
+            if (isNext) subtitleParts.push('الصلاة القادمة');
+            if (assignedVoice) subtitleParts.push(assignedVoice.muezzin || assignedVoice.name);
+            if (offsetMin !== 0) {
+              subtitleParts.push(
+                `${offsetMin > 0 ? '+' : ''}${toArabicDigits(offsetMin, settings.digitsMode)} د`
+              );
+            }
             return (
               <ListRow
                 key={item.key}
                 title={item.label}
-                subtitle={isNext ? 'الصلاة القادمة' : undefined}
+                subtitle={subtitleParts.length > 0 ? subtitleParts.join(' · ') : undefined}
+                onClick={
+                  item.key !== 'sunrise'
+                    ? () => {
+                        setAdhanTargetPrayer(item.key);
+                        setAdhanSheetOpen(true);
+                      }
+                    : undefined
+                }
                 trailing={
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                     <span
                       className={`text-sm tabular-nums ${
                         isNext ? 'font-semibold text-[var(--primary)]' : 'text-[var(--ink)]'
@@ -445,6 +503,16 @@ export const PrayerTimesPage: React.FC = () => {
           })}
         </ListGroup>
 
+        {/* Quick Accuracy Tip for Local Mosque Alignment */}
+        <Surface variant="inset" padding="sm" className="flex items-center justify-between gap-2 text-xs">
+          <span className="text-[var(--ink-2)] leading-relaxed">
+            هل يفرق الأذان دقيقة إلى ٣ دقائق عن مسجدك؟ اضغط «ضبط الحساب» بالأعلى لتعديل كل فرض بدقة، أو اضغط على أي فرض لتعيين مؤذن خاص به.
+          </span>
+          <Button size="sm" variant="secondary" onClick={() => setMethodSheetOpen(true)}>
+            معايرة الدقائق
+          </Button>
+        </Surface>
+
         {/* Muezzin Selection & Interactive Notification Test Card */}
         <Surface variant="elevated" padding="md" className="space-y-3">
           <div className="flex items-start justify-between gap-2">
@@ -453,20 +521,43 @@ export const PrayerTimesPage: React.FC = () => {
                 <Volume2 className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-[var(--ink-2)]">صوت الأذان المختار</p>
+                <p className="text-xs font-semibold text-[var(--ink-2)]">صوت الأذان العام (غير الفجر)</p>
                 <p className="font-amiri text-base font-bold text-[var(--ink)] truncate">
-                  {activeAdhanVoice.name}
+                  {resolveAdhanVoiceForPrayer(adhanVoices, selectedAdhanVoiceId, 'dhuhr', prefs.prayerVoiceIds).name}
                 </p>
-                {activeAdhanVoice.location && (
-                  <p className="text-xs text-[var(--ink-2)] truncate">
-                    {activeAdhanVoice.location}
-                  </p>
-                )}
+                <p className="text-xs text-[var(--ink-2)] truncate">
+                  الفجر: {resolveAdhanVoiceForPrayer(adhanVoices, selectedAdhanVoiceId, 'fajr', prefs.prayerVoiceIds).muezzin || activeAdhanVoice.name} · لا تُقال «الصلاة خير من النوم» إلا في الفجر
+                </p>
               </div>
             </div>
             <span className="px-2 py-0.5 rounded-sm bg-[var(--surface-2)] border border-[var(--line)] text-xs font-semibold text-[var(--ink-2)] shrink-0">
               {toArabicDigits(enabledAdhanVoices.length, settings.digitsMode)} مؤذن
             </span>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {(['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'] as PrayerNameKey[]).map((pk) => {
+              const pLabel = PRAYER_LIST.find((x) => x.key === pk)?.label || pk;
+              const customAssigned = Boolean(prefs.prayerVoiceIds?.[pk]);
+              return (
+                <button
+                  key={pk}
+                  type="button"
+                  onClick={() => {
+                    setAdhanTargetPrayer(pk);
+                    setAdhanSheetOpen(true);
+                  }}
+                  className={`px-2.5 py-1 rounded-sm text-xs font-semibold border cursor-pointer ${
+                    customAssigned
+                      ? 'bg-[var(--primary-tint)] border-[var(--primary)] text-[var(--primary)]'
+                      : 'bg-[var(--surface-2)] border-[var(--line)] text-[var(--ink-2)]'
+                  }`}
+                >
+                  {pLabel}
+                  {customAssigned ? ' ✓' : ''}
+                </button>
+              );
+            })}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -549,21 +640,59 @@ export const PrayerTimesPage: React.FC = () => {
         </Button>
       </div>
 
-      {/* Muezzin Picker Sheet */}
+      {/* Muezzin Picker Sheet (Per-prayer assignment + Star ratings) */}
       <Sheet
         open={adhanSheetOpen}
-        onClose={() => setAdhanSheetOpen(false)}
-        title={`اختيار صوت الأذان (${toArabicDigits(enabledAdhanVoices.length, settings.digitsMode)})`}
+        onClose={() => {
+          setAdhanSheetOpen(false);
+          setAdhanTargetPrayer('default');
+        }}
+        title={
+          adhanTargetPrayer === 'default'
+            ? `اختيار صوت الأذان (${toArabicDigits(enabledAdhanVoices.length, settings.digitsMode)})`
+            : `تعيين مؤذن لـ ${PRAYER_LIST.find((x) => x.key === adhanTargetPrayer)?.label || ''}`
+        }
       >
         <div className="space-y-4">
+          {/* Target prayer selector */}
           <div className="flex flex-wrap gap-1.5">
-            {(['all', 'haramain', 'egypt', 'aqsa', 'gulf', 'maghreb', 'custom'] as const).map(
+            {([
+              { key: 'default' as const, label: 'الكل (الافتراضي)' },
+              { key: 'fajr' as const, label: 'الفجر' },
+              { key: 'dhuhr' as const, label: 'الظهر' },
+              { key: 'asr' as const, label: 'العصر' },
+              { key: 'maghrib' as const, label: 'المغرب' },
+              { key: 'isha' as const, label: 'العشاء' },
+            ]).map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={() => setAdhanTargetPrayer(opt.key)}
+                className={`px-2.5 py-1 rounded-sm text-xs font-semibold border cursor-pointer ${
+                  adhanTargetPrayer === opt.key
+                    ? 'bg-[var(--primary)] text-[var(--on-primary)] border-[var(--primary)]'
+                    : 'bg-[var(--surface-2)] text-[var(--ink-2)] border-[var(--line)]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {isTargetNonFajr && (
+            <p className="text-xs text-[var(--primary)] bg-[var(--primary-tint)] border border-[var(--line)] rounded-sm px-3 py-2">
+              تم إخفاء أصوات الفجر تلقائيًا حتى لا يُقال «الصلاة خير من النوم» في هذا الفرض.
+            </p>
+          )}
+
+          <div className="flex flex-wrap gap-1.5">
+            {(['all', 'top_rated', 'haramain', 'egypt', 'aqsa', 'gulf', 'maghreb', 'custom'] as const).map(
               (cat) => {
                 const count =
-                  cat === 'all'
-                    ? enabledAdhanVoices.length
-                    : enabledAdhanVoices.filter((v) => v.category === cat).length;
-                if (cat !== 'all' && count === 0) return null;
+                  cat === 'all' || cat === 'top_rated'
+                    ? filteredAdhanVoices.length
+                    : enabledAdhanVoices.filter((v) => v.category === cat && (!isTargetNonFajr || !isFajrOnlyVoice(v))).length;
+                if (cat !== 'all' && cat !== 'top_rated' && count === 0) return null;
                 const active = adhanCategory === cat;
                 return (
                   <button
@@ -576,36 +705,80 @@ export const PrayerTimesPage: React.FC = () => {
                         : 'bg-[var(--surface-2)] text-[var(--ink-2)] border-[var(--line)]'
                     }`}
                   >
-                    {cat === 'all' ? 'الكل' : ADHAN_CATEGORY_LABELS[cat]} (
-                    {toArabicDigits(count, settings.digitsMode)})
+                    {cat === 'all'
+                      ? 'الكل'
+                      : cat === 'top_rated'
+                      ? 'الأعلى تقييمًا'
+                      : ADHAN_CATEGORY_LABELS[cat]}
                   </button>
                 );
               }
             )}
           </div>
 
-          <ListGroup>
+          <div className="space-y-2">
             {filteredAdhanVoices.map((voice) => {
-              const selected = activeAdhanVoice.id === voice.id;
+              const selected =
+                adhanTargetPrayer === 'default'
+                  ? activeAdhanVoice.id === voice.id
+                  : (prefs.prayerVoiceIds?.[adhanTargetPrayer] ||
+                      resolveAdhanVoiceForPrayer(adhanVoices, selectedAdhanVoiceId, adhanTargetPrayer, prefs.prayerVoiceIds).id) === voice.id;
               const isPlayingThis =
                 adhanState.visible && adhanState.voice?.id === voice.id && adhanState.isPlaying;
+              const fajrOnly = isFajrOnlyVoice(voice);
+              const rating = voiceRatings[voice.id] || 0;
+
+              const assignVoice = () => {
+                triggerHaptic('light', settings.hapticsEnabled);
+                if (adhanTargetPrayer === 'default') {
+                  setSelectedAdhanVoiceId(voice.id);
+                  showToast(
+                    fajrOnly
+                      ? `تم اختيار ${voice.name} (سيُستخدم للفجر فقط تلقائيًا)`
+                      : `تم اعتماد: ${voice.name}`,
+                    'success'
+                  );
+                } else {
+                  const pLabel = PRAYER_LIST.find((x) => x.key === adhanTargetPrayer)?.label || '';
+                  savePrefs((prev) => ({
+                    ...prev,
+                    prayerVoiceIds: {
+                      ...(prev.prayerVoiceIds || {}),
+                      [adhanTargetPrayer]: voice.id,
+                    },
+                  }));
+                  showToast(`تم تعيين ${voice.muezzin || voice.name} لصلاة ${pLabel}`, 'success');
+                }
+              };
+
               return (
-                <ListRow
+                <div
                   key={voice.id}
-                  title={voice.name}
-                  subtitle={`${ADHAN_CATEGORY_LABELS[voice.category] || 'عام'}${
-                    voice.location ? ` · ${voice.location}` : ''
+                  className={`p-3 rounded-md border space-y-2 ${
+                    selected
+                      ? 'bg-[var(--primary-tint)] border-[var(--primary)]'
+                      : 'bg-[var(--surface)] border-[var(--line)]'
                   }`}
-                  onClick={() => {
-                    triggerHaptic('light', settings.hapticsEnabled);
-                    setSelectedAdhanVoiceId(voice.id);
-                    showToast(`تم اختيار: ${voice.name}`, 'success');
-                  }}
-                  trailing={
-                    <div
-                      className="flex items-center gap-1.5 shrink-0"
-                      onClick={(e) => e.stopPropagation()}
-                    >
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 cursor-pointer flex-1" onClick={assignVoice}>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-amiri text-sm font-bold text-[var(--ink)]">
+                          {voice.name}
+                        </p>
+                        {fajrOnly && (
+                          <span className="px-1.5 py-0.5 rounded-sm bg-[var(--warning-tint)] text-[var(--warning)] text-[10px] font-semibold">
+                            الفجر فقط
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-[var(--ink-2)]">
+                        {ADHAN_CATEGORY_LABELS[voice.category] || 'عام'}
+                        {voice.location ? ` · ${voice.location}` : ''}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <IconButton
                         label={isPlayingThis ? 'إيقاف الاستماع' : 'معاينة الصوت'}
                         variant="surface"
@@ -622,20 +795,44 @@ export const PrayerTimesPage: React.FC = () => {
                         size="sm"
                         variant={selected ? 'primary' : 'ghost'}
                         icon={selected ? <Check className="w-3.5 h-3.5" /> : undefined}
-                        onClick={() => {
-                          setSelectedAdhanVoiceId(voice.id);
-                          showToast(`تم اعتماد: ${voice.name}`, 'success');
-                          setAdhanSheetOpen(false);
-                        }}
+                        onClick={assignVoice}
                       >
-                        {selected ? 'مختار' : 'اختيار'}
+                        {selected ? 'مختار' : 'تعيين'}
                       </Button>
                     </div>
-                  }
-                />
+                  </div>
+
+                  {/* 1-5 Star Rating Row */}
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-[var(--line)]/60">
+                    <span className="text-[11px] text-[var(--ink-2)]">
+                      {rating > 0
+                        ? `تقييمك: ${toArabicDigits(rating, settings.digitsMode)} / ٥`
+                        : 'قيّم صوت المؤذن'}
+                    </span>
+                    <div className="flex items-center gap-0.5" dir="ltr">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => handleRateVoice(voice.id, star)}
+                          aria-label={`تقييم ${star} من 5`}
+                          className="p-1 cursor-pointer"
+                        >
+                          <Star
+                            className={`w-4 h-4 ${
+                              star <= rating
+                                ? 'text-[var(--gold)] fill-[var(--gold)]'
+                                : 'text-[var(--ink-2)]/40'
+                            }`}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               );
             })}
-          </ListGroup>
+          </div>
         </div>
       </Sheet>
 

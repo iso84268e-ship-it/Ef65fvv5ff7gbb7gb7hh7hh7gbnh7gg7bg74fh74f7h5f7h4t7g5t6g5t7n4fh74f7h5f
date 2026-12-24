@@ -273,6 +273,7 @@ export interface StoredPrayerPrefs {
   madhab: PrayerMadhabId;
   offsets: PrayerOffsets;
   enabledPrayers: Record<string, boolean>;
+  prayerVoiceIds?: Partial<Record<PrayerNameKey, string>>;
 }
 
 export function getDefaultPrayerPrefs(): StoredPrayerPrefs {
@@ -291,6 +292,7 @@ export function getDefaultPrayerPrefs(): StoredPrayerPrefs {
       maghrib: true,
       isha: true,
     },
+    prayerVoiceIds: {},
   };
 }
 
@@ -306,6 +308,7 @@ export function loadStoredPrayerPrefs(): StoredPrayerPrefs {
       ...parsed,
       offsets: { ...DEFAULT_PRAYER_OFFSETS, ...(parsed.offsets || {}) },
       enabledPrayers: { ...defaults.enabledPrayers, ...(parsed.enabledPrayers || {}) },
+      prayerVoiceIds: { ...(parsed.prayerVoiceIds || {}) },
     };
   } catch {
     return defaults;

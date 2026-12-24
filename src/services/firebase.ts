@@ -76,7 +76,8 @@ if (typeof window !== 'undefined' && configuredRecaptchaKey.length > 0) {
 export const auth = getAuth(app);
 auth.languageCode = 'ar';
 
-const databaseId = firebaseConfig.firestoreDatabaseId || '(default)';
+const databaseId =
+  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId || '(default)';
 let initializedDb: Firestore;
 try {
   initializedDb = initializeFirestore(

@@ -11,11 +11,11 @@ service firebase.storage {
     }
 
     function hasRoleDoc() {
-      return firestore.exists(/databases/ai-studio-fareeed-fbd15ae0-9138-415b-9e4e-3d2b7e0e7fdb/documents/roles/$(request.auth.uid));
+      return firestore.exists(/databases/ai-studio-t6ff5v5f6gb6hn7h-0679d965-1e58-4fb8-aafc-cbc3e1291257/documents/roles/$(request.auth.uid));
     }
 
     function roleDocValue() {
-      return firestore.get(/databases/ai-studio-fareeed-fbd15ae0-9138-415b-9e4e-3d2b7e0e7fdb/documents/roles/$(request.auth.uid)).data.get('role', null);
+      return firestore.get(/databases/ai-studio-t6ff5v5f6gb6hn7h-0679d965-1e58-4fb8-aafc-cbc3e1291257/documents/roles/$(request.auth.uid)).data.get('role', null);
     }
 
     function isOwnerEmail() {

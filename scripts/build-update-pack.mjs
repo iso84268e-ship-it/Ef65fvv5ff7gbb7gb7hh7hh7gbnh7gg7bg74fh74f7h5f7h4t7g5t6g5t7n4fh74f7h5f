@@ -87,6 +87,7 @@ export function buildUpdateManifest({
     appId: APP_ID,
     versionName,
     versionCode,
+    minNativeVersionCode: Number(env.MIN_NATIVE_VERSION_CODE) || 1001,
     builtAt: new Date().toISOString(),
     signedForInPlaceUpdate: Boolean(signedForInPlaceUpdate),
     includesUserAccounts: false,

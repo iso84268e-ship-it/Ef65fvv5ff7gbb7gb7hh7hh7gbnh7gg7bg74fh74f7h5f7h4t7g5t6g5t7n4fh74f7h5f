@@ -41,7 +41,10 @@ import {
   buildSmartEstimatedTiming,
   refineTimingWithSilenceValleys,
 } from './utils/quranSync';
-import { LOCAL_AZKAR_AUDIO, resolveActiveAdhanVoice, resolveLocalFallbackResName } from './data/adhanVoices';
+import {
+  LOCAL_AZKAR_AUDIO,
+  resolveAdhanVoiceForPrayer,
+} from './data/adhanVoices';
 import { audioEngine, syncEngine } from './engines';
 import { adhanEngine } from './services/adhanEngine';
 import { Capacitor } from '@capacitor/core';
@@ -339,7 +342,9 @@ function AppContent() {
     const detach = attachAdhanNotificationActionListener({
       onPlayPrayer: (label) => {
         const { adhanVoices, selectedAdhanVoiceId } = usePlayerStore.getState();
-        const active = resolveActiveAdhanVoice(adhanVoices, selectedAdhanVoiceId);
+        const prefs = loadStoredPrayerPrefs();
+        const prayerKey = label.includes('الفجر') ? 'fajr' : 'dhuhr';
+        const active = resolveAdhanVoiceForPrayer(adhanVoices, selectedAdhanVoiceId, prayerKey, prefs.prayerVoiceIds);
         void adhanEngine.playAdhan(active, { label });
       },
       onStopAdhan: () => {
@@ -350,7 +355,9 @@ function AppContent() {
         adhanEngine.stop();
         void scheduleSnoozedAdhanNotification(label, minutes, () => {
           const { adhanVoices, selectedAdhanVoiceId } = usePlayerStore.getState();
-          const active = resolveActiveAdhanVoice(adhanVoices, selectedAdhanVoiceId);
+          const prefs = loadStoredPrayerPrefs();
+          const prayerKey = label.includes('الفجر') ? 'fajr' : 'dhuhr';
+          const active = resolveAdhanVoiceForPrayer(adhanVoices, selectedAdhanVoiceId, prayerKey, prefs.prayerVoiceIds);
           void adhanEngine.playAdhan(active, { label: `تذكير: ${label}` });
         }).then((res) => {
           showToast(res.message, res.ok ? 'success' : 'warning');
@@ -363,9 +370,10 @@ function AppContent() {
     return detach;
   }, [navigate, showToast]);
 
-  // Preload active local Adhan voice so playback starts instantaneously (0ms delay)
+  // Preload active non-Fajr Adhan voice so playback starts instantaneously (0ms delay)
   useEffect(() => {
-    const activeVoice = resolveActiveAdhanVoice(adhanVoices, selectedAdhanVoiceId);
+    const prefs = loadStoredPrayerPrefs();
+    const activeVoice = resolveAdhanVoiceForPrayer(adhanVoices, selectedAdhanVoiceId, 'dhuhr', prefs.prayerVoiceIds);
     adhanEngine.preloadVoice(activeVoice);
   }, [adhanVoices, selectedAdhanVoiceId]);
 
@@ -375,15 +383,10 @@ function AppContent() {
     if (!settings.notifAdhan && !settings.notifAzkarMorning && !settings.notifAzkarEvening) return;
     const t = window.setTimeout(() => {
       const prefs = loadStoredPrayerPrefs();
-      const activeVoice = resolveActiveAdhanVoice(
-        usePlayerStore.getState().adhanVoices,
-        usePlayerStore.getState().selectedAdhanVoiceId
-      );
       void planRollingNotifications({
         enabledPrayers: settings.notifAdhan ? prefs.enabledPrayers : {},
         azkarMorning: settings.notifAzkarMorning,
         azkarEvening: settings.notifAzkarEvening,
-        adhanResName: resolveLocalFallbackResName(activeVoice),
         silent: true,
       });
     }, 800);
@@ -430,7 +433,7 @@ function AppContent() {
               triggeredPrayersRef.current.add(dedupeKey);
               const label = `حان وقت ${PRAYER_LABELS[key]}`;
               const { adhanVoices: liveVoices, selectedAdhanVoiceId: liveId } = usePlayerStore.getState();
-              const activeVoice = resolveActiveAdhanVoice(liveVoices, liveId);
+              const activeVoice = resolveAdhanVoiceForPrayer(liveVoices, liveId, key, prefs.prayerVoiceIds);
               pushInboxNotification(label, `${city.name} · ${activeVoice.name}`);
               void triggerWebAdhanNotification(label, `${city.name} · حيّ على الصلاة`, {
                 onClick: () => navigate('/prayer'),
@@ -441,7 +444,7 @@ function AppContent() {
           }
         }
 
-        // Foreground spoken Arabic Azkar reminders (never a plain ringtone/beep)
+        // Foreground silent text-only Azkar reminders (no spoken audio alarms)
         const hh = now.getHours();
         const mm = now.getMinutes();
         if (settings.notifAzkarMorning && hh === 6 && mm === 30) {
@@ -467,12 +470,6 @@ function AppContent() {
               LOCAL_AZKAR_AUDIO.evening.body,
               { onClick: () => navigate(LOCAL_AZKAR_AUDIO.evening.route) }
             );
-            void adhanEngine.playLocalClip({
-              id: 'azkar_evening',
-              audioUrl: LOCAL_AZKAR_AUDIO.evening.audioUrl,
-              title: LOCAL_AZKAR_AUDIO.evening.title,
-              subtitle: LOCAL_AZKAR_AUDIO.evening.body,
-            });
           }
         }
       } catch {

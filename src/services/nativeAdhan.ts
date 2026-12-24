@@ -37,6 +37,7 @@ interface NativeAdhanPluginInterface {
     body: string;
     route: string;
     kind: 'adhan' | 'azkar';
+    prayerKey?: string;
   }): Promise<{ ok: boolean }>;
   getCurrentLocation(): Promise<NativeLocationResult>;
   getPermissions(): Promise<NativeAlarmPermissions>;
@@ -98,6 +99,7 @@ export async function playNativeLocalAlarm(options: {
   body: string;
   route: string;
   kind: 'adhan' | 'azkar';
+  prayerKey?: string;
 }): Promise<boolean> {
   if (!isAndroidNative()) return false;
   try {

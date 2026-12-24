@@ -8,10 +8,10 @@ import {
 } from './prayerTimes';
 import {
   LOCAL_AZKAR_AUDIO,
-  resolveLocalFallbackResName,
   DEFAULT_ADHAN_VOICES,
   getSelectedAdhanVoiceId,
-  resolveActiveAdhanVoice,
+  resolveAdhanVoiceForPrayer,
+  resolveLocalAdhanResNameForPrayer,
 } from '../data/adhanVoices';
 import {
   cancelNativeAlarms,
@@ -233,10 +233,25 @@ export async function scheduleSnoozedAdhanNotification(
   const safeMinutes = Math.max(1, Math.min(60, Math.round(minutes)));
   const fireAtMs = Date.now() + safeMinutes * 60_000;
   const fireAt = new Date(fireAtMs);
+  const prayerKey: Exclude<PrayerNameKey, 'sunrise'> = prayerLabel.includes('الفجر')
+    ? 'fajr'
+    : prayerLabel.includes('العصر')
+      ? 'asr'
+      : prayerLabel.includes('المغرب')
+        ? 'maghrib'
+        : prayerLabel.includes('العشاء')
+          ? 'isha'
+          : 'dhuhr';
+  const prefs = loadStoredPrayerPrefs();
+  const active = resolveAdhanVoiceForPrayer(
+    DEFAULT_ADHAN_VOICES,
+    getSelectedAdhanVoiceId(),
+    prayerKey,
+    prefs.prayerVoiceIds
+  );
+  const resName = resolveLocalAdhanResNameForPrayer(active, prayerKey);
 
   if (isAndroidNative()) {
-    const active = resolveActiveAdhanVoice(DEFAULT_ADHAN_VOICES, getSelectedAdhanVoiceId());
-    const resName = resolveLocalFallbackResName(active);
     const res = await scheduleNativeAlarms([
       {
         id: 9500 + Math.floor(Math.random() * 400),
@@ -246,6 +261,7 @@ export async function scheduleSnoozedAdhanNotification(
         resName,
         route: '/prayer',
         kind: 'adhan',
+        prayerKey,
       },
     ]);
     if (res.ok) {
@@ -259,8 +275,6 @@ export async function scheduleSnoozedAdhanNotification(
   if (Capacitor.isNativePlatform()) {
     try {
       await registerAdhanNotificationActions();
-      const active = resolveActiveAdhanVoice(DEFAULT_ADHAN_VOICES, getSelectedAdhanVoiceId());
-      const resName = resolveLocalFallbackResName(active);
       await LocalNotifications.schedule({
         notifications: [
           {
@@ -270,7 +284,7 @@ export async function scheduleSnoozedAdhanNotification(
             channelId: ANDROID_CHANNEL_ID,
             sound: Capacitor.getPlatform() === 'ios' ? `${resName}_ios.caf` : undefined,
             actionTypeId: ADHAN_ACTION_TYPE_ID,
-            extra: { type: 'adhan', label: prayerLabel },
+            extra: { type: 'adhan', prayerKey, label: prayerLabel },
             schedule: { at: fireAt, allowWhileIdle: true },
           },
         ],
@@ -389,12 +403,11 @@ export async function planRollingNotifications(options: {
       const lng = prefs.customCoords ? prefs.customCoords.lng : city.longitude;
       const tz = prefs.customCoords ? prefs.customCoords.timeZone : city.timeZone;
 
-      const activeVoice = resolveActiveAdhanVoice(DEFAULT_ADHAN_VOICES, getSelectedAdhanVoiceId());
-      const adhanRes = options.adhanResName || resolveLocalFallbackResName(activeVoice);
+      const selectedVoiceId = getSelectedAdhanVoiceId();
       const now = Date.now();
       const prayerKeys = Object.keys(PRAYER_LABELS) as Array<keyof typeof PRAYER_LABELS>;
 
-      // Android native path: exact AlarmManager.setAlarmClock + ForegroundService FULL local audio
+      // Android native path: exact AlarmManager.setAlarmClock + ForegroundService FULL local audio (Adhan only; Azkar is text-only!)
       if (isAndroidNative()) {
         // Clear any legacy Capacitor notifications so we never double-fire
         const pending = await LocalNotifications.getPending().catch(() => ({ notifications: [] }));
@@ -421,34 +434,28 @@ export async function planRollingNotifications(options: {
             if (!options.enabledPrayers[key]) return;
             const ts = pt.timestamps[key];
             if (ts > now + 5_000) {
+              const voiceForPrayer = resolveAdhanVoiceForPrayer(
+                DEFAULT_ADHAN_VOICES,
+                selectedVoiceId,
+                key,
+                prefs.prayerVoiceIds
+              );
+              const resForPrayer =
+                key === 'fajr' && options.adhanResName
+                  ? options.adhanResName
+                  : resolveLocalAdhanResNameForPrayer(voiceForPrayer, key);
               alarms.push({
                 id: 2000 + dayOffset * 10 + slotIdx,
                 atMs: ts,
                 title: `حان وقت ${PRAYER_LABELS[key]}`,
-                body: `${city.name} · ${activeVoice.muezzin || activeVoice.name} · حيّ على الصلاة`,
-                resName: adhanRes,
+                body: `${city.name} · ${voiceForPrayer.muezzin || voiceForPrayer.name} · حيّ على الصلاة`,
+                resName: resForPrayer,
                 route: '/prayer',
                 kind: 'adhan',
                 prayerKey: key,
               });
             }
           });
-
-          if (options.azkarEvening) {
-            const e = new Date(targetDate);
-            e.setHours(17, 15, 0, 0);
-            if (e.getTime() > now + 5_000) {
-              alarms.push({
-                id: 2000 + dayOffset * 10 + 8,
-                atMs: e.getTime(),
-                title: LOCAL_AZKAR_AUDIO.evening.title,
-                body: LOCAL_AZKAR_AUDIO.evening.body,
-                resName: LOCAL_AZKAR_AUDIO.evening.resName,
-                route: LOCAL_AZKAR_AUDIO.evening.route,
-                kind: 'azkar',
-              });
-            }
-          }
         }
 
         if (alarms.length === 0) {
@@ -458,7 +465,7 @@ export async function planRollingNotifications(options: {
             scheduledCount: 0,
             daysCovered: days,
             mode: 'native-local',
-            message: 'لا توجد تنبيهات مفعّلة للجدولة حاليًا.',
+            message: 'لا توجد تنبيهات أذان مفعّلة للجدولة حاليًا.',
           };
         }
 
@@ -466,8 +473,8 @@ export async function planRollingNotifications(options: {
         if (nativeResult.ok) {
           if (!options.silent) {
             pushInboxNotification(
-              'تم تفعيل الأذان الكامل والأذكار الصوتية',
-              `جُدول ${nativeResult.scheduled} تنبيهًا محليًا للأيام الـ ${days} القادمة في ${city.name} (يعمل حتى عند غلق التطبيق).`
+              'تم تفعيل الأذان الكامل',
+              `جُدول ${nativeResult.scheduled} تنبيه أذان للأيام الـ ${days} القادمة في ${city.name} (مع تذكيرات أذكار نصية صامتة بدون صوت).`
             );
           }
           return {
@@ -477,8 +484,8 @@ export async function planRollingNotifications(options: {
             mode: 'native-local',
             exactAlarmHint: nativeResult.exactAllowed
               ? undefined
-              : 'يفضّل السماح بـ «التنبيهات الدقيقة» واستثناء التطبيق من تحسين البطارية لضمان العمل الفوري.',
-            message: `تمت جدولة ${nativeResult.scheduled} تنبيهًا بأذان كامل وأذكار صوتية محلية لـ ${days} أيام قادمة.`,
+              : 'يفضّل السماح بـ «التنبيهات الدقيقة» واستثناء التطبيق من تحسين البطارية لضمان العمل الفوري في الثانية المحددة.',
+            message: `تمت جدولة ${nativeResult.scheduled} تنبيه أذان لـ ${days} أيام قادمة (الأذكار صامتة بدون صوت).`,
           };
         }
         // If native plugin unavailable (e.g. older build), fall through to Capacitor LocalNotifications
@@ -522,12 +529,22 @@ export async function planRollingNotifications(options: {
           if (!options.enabledPrayers[key]) return;
           const ts = pt.timestamps[key];
           if (ts > now + 5_000) {
+            const voiceForPrayer = resolveAdhanVoiceForPrayer(
+              DEFAULT_ADHAN_VOICES,
+              selectedVoiceId,
+              key,
+              prefs.prayerVoiceIds
+            );
+            const resForPrayer =
+              key === 'fajr' && options.adhanResName
+                ? options.adhanResName
+                : resolveLocalAdhanResNameForPrayer(voiceForPrayer, key);
             notifications.push({
               id: 1000 + dayOffset * 10 + slotIdx,
               title: `حان وقت ${PRAYER_LABELS[key]}`,
-              body: `${city.name} · حيّ على الصلاة`,
+              body: `${city.name} · ${voiceForPrayer.muezzin || voiceForPrayer.name} · حيّ على الصلاة`,
               channelId: ANDROID_CHANNEL_ID,
-              sound: isIos ? `${adhanRes}_ios.caf` : undefined,
+              sound: isIos ? `${resForPrayer}_ios.caf` : undefined,
               actionTypeId: ADHAN_ACTION_TYPE_ID,
               extra: { type: 'adhan', prayerKey: key, label: PRAYER_LABELS[key] },
               schedule: { at: new Date(ts), allowWhileIdle: true },
@@ -560,7 +577,7 @@ export async function planRollingNotifications(options: {
               title: LOCAL_AZKAR_AUDIO.evening.title,
               body: LOCAL_AZKAR_AUDIO.evening.body,
               channelId: ANDROID_CHANNEL_ID,
-              sound: isIos ? 'azkar_evening.mp3' : undefined,
+              sound: undefined,
               extra: { type: 'azkar', route: LOCAL_AZKAR_AUDIO.evening.route },
               schedule: { at: e, allowWhileIdle: true },
             });
@@ -573,7 +590,7 @@ export async function planRollingNotifications(options: {
         if (!options.silent) {
           pushInboxNotification(
             'تمت جدولة التنبيهات',
-            `جُدول ${notifications.length} تنبيهًا صوتيًا للأيام الـ ${days} القادمة في ${city.name}.`
+            `جُدول ${notifications.length} تنبيهًا للأيام الـ ${days} القادمة في ${city.name} (تذكيرات الأذكار نصية صامتة).`
           );
         }
       }
@@ -583,7 +600,7 @@ export async function planRollingNotifications(options: {
         scheduledCount: notifications.length,
         daysCovered: days,
         mode: 'native-local',
-        message: `تمت جدولة ${notifications.length} تنبيهًا صوتيًا محليًا لـ ${days} أيام قادمة.`,
+        message: `تمت جدولة ${notifications.length} تنبيهًا لـ ${days} أيام قادمة (الأذكار صامتة بدون صوت).`,
       };
     } catch {
       return {

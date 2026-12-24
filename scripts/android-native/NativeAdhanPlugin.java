@@ -77,12 +77,17 @@ public class NativeAdhanPlugin extends Plugin {
                     int id = obj.optInt("id", 2000 + i);
                     String title = obj.optString("title", "حان وقت الأذان");
                     String body = obj.optString("body", "حيّ على الصلاة");
-                    String resName = obj.optString("resName", "adhan_alafasy_fajr");
+                    String resName = obj.optString("resName", "adhan_minshawi");
                     String route = obj.optString("route", "/prayer");
                     String kind = obj.optString("kind", "adhan");
+                    String prayerKey = obj.optString("prayerKey", "");
+                    if ("azkar".equals(kind)) continue;
+                    if (!"fajr".equals(prayerKey) && resName.contains("fajr")) {
+                        resName = "adhan_minshawi";
+                    }
 
                     boolean okExact = AdhanAlarmReceiver.scheduleSingleAlarm(
-                        context, id, atMs, title, body, resName, route, kind
+                        context, id, atMs, title, body, resName, route, kind, prayerKey
                     );
                     if (!okExact) exactAllowed = false;
                     saved.put(obj);
@@ -118,11 +123,21 @@ public class NativeAdhanPlugin extends Plugin {
 
     @PluginMethod
     public void playLocalAlarm(PluginCall call) {
-        String resName = call.getString("resName", "adhan_alafasy_fajr");
+        String resName = call.getString("resName", "adhan_minshawi");
         String title = call.getString("title", "حان وقت الأذان");
         String body = call.getString("body", "حيّ على الصلاة");
         String route = call.getString("route", "/prayer");
         String kind = call.getString("kind", "adhan");
+        String prayerKey = call.getString("prayerKey", "");
+        if ("azkar".equals(kind)) {
+            JSObject ret = new JSObject();
+            ret.put("ok", false);
+            call.resolve(ret);
+            return;
+        }
+        if (!"fajr".equals(prayerKey) && resName != null && resName.contains("fajr")) {
+            resName = "adhan_minshawi";
+        }
 
         try {
             Intent svc = new Intent(getContext(), AdhanPlaybackService.class);
@@ -132,6 +147,7 @@ public class NativeAdhanPlugin extends Plugin {
             svc.putExtra(AdhanPlaybackService.EXTRA_BODY, body);
             svc.putExtra(AdhanPlaybackService.EXTRA_ROUTE, route);
             svc.putExtra(AdhanPlaybackService.EXTRA_KIND, kind);
+            svc.putExtra(AdhanPlaybackService.EXTRA_PRAYER_KEY, prayerKey);
             ContextCompat.startForegroundService(getContext(), svc);
 
             JSObject ret = new JSObject();

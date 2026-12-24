@@ -322,6 +322,7 @@ export interface AdhanVoice {
   enabled: boolean;
   isDefault?: boolean;
   isBuiltIn?: boolean;
+  fajrOnly?: boolean;
   createdAt?: number;
   updatedAt?: number;
 }

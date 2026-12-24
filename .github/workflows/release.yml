@@ -142,6 +142,7 @@ jobs:
             (cd android && GRADLE_OPTS="-Dorg.gradle.jvmargs=-Xmx3072m" ./gradlew assembleDebug --no-daemon)
             cp "$(ls android/app/build/outputs/apk/debug/*.apk | head -n 1)" release-files/FareedHusseinQuran.apk
           fi
+          node scripts/build-update-pack.mjs --out release-files
           SHA_INFO=""
           if [ -f android/app/release.keystore ] && [ -n "$KEYSTORE_PASS" ]; then
             SHA_INFO="$(keytool -list -v -keystore android/app/release.keystore -storepass "$KEYSTORE_PASS" 2>/dev/null | grep -E 'SHA1:|SHA256:' | head -n 2 || true)"
@@ -157,7 +158,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: release-android
-          path: release-files/FareedHusseinQuran.apk
+          path: release-files/*
 
   desktop:
     strategy:

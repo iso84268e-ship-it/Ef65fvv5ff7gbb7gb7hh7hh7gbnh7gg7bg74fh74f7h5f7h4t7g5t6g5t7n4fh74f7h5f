@@ -8,6 +8,7 @@ import {
   LogOut,
   MapPin,
   Palette,
+  RefreshCw,
   Shield,
   Trash2,
   Type,
@@ -40,6 +41,13 @@ import {
 import { SyncCalibrationSheet } from '../components/SyncCalibrationSheet';
 import { buildShareableLibraryPack, triggerJsonDownload } from '../services/offlineLibrary';
 import { requestAndSaveCurrentLocation } from '../services/permissions';
+import {
+  checkForLightweightUpdate,
+  formatMegabytes,
+  installLightweightDeltaUpdate,
+  type DeltaProgressEvent,
+  type UpdateEvaluation,
+} from '../services/appUpdateChecker';
 import { usePlayerStore, useUiStore, useUserDataStore } from '../stores';
 
 export const SettingsPage: React.FC = () => {
@@ -62,6 +70,10 @@ export const SettingsPage: React.FC = () => {
   const [calibOpen, setCalibOpen] = useState(false);
   const [btOpen, setBtOpen] = useState(false);
   const [verifyingBusy, setVerifyingBusy] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateEval, setUpdateEval] = useState<UpdateEvaluation | null>(null);
+  const [updateProgress, setUpdateProgress] = useState<DeltaProgressEvent | null>(null);
 
   const recitations = usePlayerStore((s) => s.recitations);
   const bundledCount = recitations.filter((r) => r.isBundled).length;
@@ -162,6 +174,35 @@ export const SettingsPage: React.FC = () => {
       showToast('تعذر التحقق من حالة التفعيل الآن', 'danger');
     } finally {
       setVerifyingBusy(false);
+    }
+  };
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    setUpdateProgress(null);
+    try {
+      const res = await checkForLightweightUpdate();
+      if (res.ok && res.evaluation) {
+        setUpdateEval(res.evaluation);
+        showToast(res.evaluation.message, res.evaluation.status === 'up_to_date' ? 'success' : 'info');
+      } else {
+        showToast(res.error || 'تعذر التحقق من التحديثات الآن.', 'warning');
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleApplyDeltaUpdate = async () => {
+    if (!updateEval) return;
+    setInstallingUpdate(true);
+    try {
+      const res = await installLightweightDeltaUpdate(updateEval, (evt) => {
+        setUpdateProgress(evt);
+      });
+      showToast(res.message, res.ok ? 'success' : 'warning');
+    } finally {
+      setInstallingUpdate(false);
     }
   };
 
@@ -349,7 +390,8 @@ export const SettingsPage: React.FC = () => {
               }
             />
             <ListRow
-              title="تذكير أذكار الصباح"
+              title="تذكير أذكار الصباح (نصي صامت)"
+              subtitle="بدون صوت مزعج"
               trailing={
                 <Switch
                   checked={settings.notifAzkarMorning}
@@ -359,7 +401,8 @@ export const SettingsPage: React.FC = () => {
               }
             />
             <ListRow
-              title="تذكير أذكار المساء"
+              title="تذكير أذكار المساء (نصي صامت)"
+              subtitle="بدون صوت مزعج"
               trailing={
                 <Switch
                   checked={settings.notifAzkarEvening}
@@ -447,7 +490,7 @@ export const SettingsPage: React.FC = () => {
               تلاوات مضمّنة داخل التطبيق ({toArabicDigits(bundledCount, settings.digitsMode)})
             </p>
             <p>
-              السور المضمّنة (مثل سورة الإنسان) وأصوات الأذان والأذكار تعمل فورًا بدون إنترنت وتنتقل تلقائيًا عند مشاركة ملف APK عبر SHAREit، بينما لا ينتقل حسابك أو بياناتك الخاصة أبدًا.
+              السور المضمّنة (مثل سورة الإنسان) وأصوات الأذان تعمل فورًا بدون إنترنت وتنتقل تلقائيًا عند مشاركة ملف APK، بينما لا ينتقل حسابك أو بياناتك الخاصة أبدًا.
             </p>
           </div>
 
@@ -470,6 +513,72 @@ export const SettingsPage: React.FC = () => {
               تفريغ التنزيلات المؤقتة
             </Button>
           </div>
+        </Surface>
+
+        {/* 6.5 Lightweight In-Place Delta Updates */}
+        <Surface variant="default" padding="md" className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--primary)]">
+              <RefreshCw className={`w-4 h-4 ${checkingUpdate ? 'animate-spin' : ''}`} />
+              <span>التحديث الخفيف داخل التطبيق</span>
+            </div>
+            <span className="text-xs text-[var(--ink-2)]">٣–٤ م.ب بدلاً من تنزيل التطبيق كاملاً</span>
+          </div>
+
+          <p className="text-xs text-[var(--ink-2)] leading-relaxed">
+            عند توفر تحسينات للواجهة أو المحتوى أو التوقيتات، يقوم التطبيق بتنزيل الملفات المتغيرة فقط واستبدالها في مكانها دون الحاجة لتنزيل حزمة ٣٨ ميجابايت.
+          </p>
+
+          {updateEval && (
+            <div className="rounded-sm bg-[var(--surface-2)] border border-[var(--line)] p-3 space-y-2 text-xs">
+              <p className="font-semibold text-[var(--ink)]">{updateEval.message}</p>
+              {updateProgress && (
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[var(--ink-2)]">
+                    <span>{updateProgress.label}</span>
+                    <span className="tabular-nums">{toArabicDigits(updateProgress.percent, settings.digitsMode)}٪</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-[var(--line)] overflow-hidden">
+                    <div
+                      className="h-full bg-[var(--primary)] transition-all"
+                      style={{ width: `${updateProgress.percent}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+              {updateEval.status === 'delta_available' && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={installingUpdate}
+                  onClick={handleApplyDeltaUpdate}
+                >
+                  تثبيت التحديث الخفيف الآن
+                  {updateEval.deltaBytes > 0 ? ` (${formatMegabytes(updateEval.deltaBytes)} م.ب)` : ''}
+                </Button>
+              )}
+              {updateEval.status === 'full_apk_required' && (
+                <a
+                  href={updateEval.fullApkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-[var(--primary)] font-semibold underline"
+                >
+                  تنزيل الحزمة الكاملة (مطلوب لمرة واحدة)
+                </a>
+              )}
+            </div>
+          )}
+
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={checkingUpdate}
+            icon={<RefreshCw className="w-4 h-4" />}
+            onClick={handleCheckUpdate}
+          >
+            التحقق من وجود تحديث خفيف
+          </Button>
         </Surface>
 
         {/* 7. Account, Cloud Sync & Legal */}

@@ -36,8 +36,8 @@ describe('Security, Unified RBAC Rules & Cross-Device Tombstone Sync', () => {
     expect(firestoreRules).toContain('match /orphans/{orphanId}');
     expect(firestoreRules).toContain('match /alignmentJobs/{jobId}');
 
-    expect(storageRules).toContain('firestore.exists(/databases/(default)/documents/roles/$(request.auth.uid))');
-    expect(storageRules).toContain('firestore.get(/databases/(default)/documents/roles/$(request.auth.uid))');
+    expect(storageRules).toMatch(/firestore\.exists\(\/databases\/[^/]+\/documents\/roles\/\$\(request\.auth\.uid\)\)/);
+    expect(storageRules).toMatch(/firestore\.get\(\/databases\/[^/]+\/documents\/roles\/\$\(request\.auth\.uid\)\)/);
     expect(setRoleScript).toContain('setCustomUserClaims');
     expect(setRoleScript).toContain('.collection(\'roles\')');
   });
