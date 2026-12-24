@@ -106,6 +106,12 @@ const MonthlyPrayerPage = React.lazy(() =>
 const AzkarPage = React.lazy(() =>
   import('./pages/AzkarPage').then((m) => ({ default: m.AzkarPage }))
 );
+const DuasPage = React.lazy(() =>
+  import('./pages/DuasPage').then((m) => ({ default: m.DuasPage }))
+);
+const RecitersPage = React.lazy(() =>
+  import('./pages/RecitersPage').then((m) => ({ default: m.RecitersPage }))
+);
 const TasbeehPage = React.lazy(() =>
   import('./pages/TasbeehPage').then((m) => ({ default: m.TasbeehPage }))
 );
@@ -1185,6 +1191,8 @@ function AppContent() {
               <Route path="/prayer/month" element={<MonthlyPrayerPage />} />
               <Route path="/azkar" element={<AzkarPage />} />
               <Route path="/azkar/:categoryId" element={<AzkarPage />} />
+              <Route path="/duas" element={<DuasPage />} />
+              <Route path="/reciters" element={<RecitersPage />} />
               <Route path="/tasbeeh" element={<TasbeehPage />} />
               <Route path="/reels" element={<ReelsPage />} />
               <Route path="/more" element={<MorePage />} />

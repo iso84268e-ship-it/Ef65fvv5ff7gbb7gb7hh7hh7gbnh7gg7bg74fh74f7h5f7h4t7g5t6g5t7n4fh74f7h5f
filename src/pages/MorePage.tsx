@@ -8,6 +8,7 @@ import {
   Download,
   ExternalLink,
   Film,
+  Headphones,
   HeartHandshake,
   Mail,
   Mic,
@@ -247,9 +248,21 @@ export const MorePage: React.FC = () => {
             onClick={() => navigate('/prayer')}
           />
           <ListRow
+            title="القُرّاء (بث مباشر أون لاين)"
+            subtitle="جميع قراء القرآن الكريم بكل المصاحف والروايات"
+            leading={<Headphones className="w-5 h-5 text-[var(--primary)]" />}
+            onClick={() => navigate('/reciters')}
+          />
+          <ListRow
+            title="الأدعية المأثورة"
+            subtitle="أدعية قرآنية وأدعية الأنبياء وجوامع الدعاء النبوي"
+            leading={<HeartHandshake className="w-5 h-5 text-[var(--gold)]" />}
+            onClick={() => navigate('/duas')}
+          />
+          <ListRow
             title="حصن المسلم والأذكار"
-            subtitle="أذكار الصباح والمساء والأدعية المأثورة"
-            leading={<HeartHandshake className="w-5 h-5 text-[var(--primary)]" />}
+            subtitle="أذكار الصباح والمساء والأدعية اليومية"
+            leading={<Compass className="w-5 h-5 text-[var(--primary)]" />}
             onClick={() => navigate('/azkar')}
           />
           <ListRow

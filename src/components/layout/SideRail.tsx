@@ -6,6 +6,8 @@ import {
   Compass,
   Crown,
   Film,
+  Headphones,
+  HeartHandshake,
   Home,
   LogIn,
   Menu,
@@ -106,6 +108,18 @@ export const SideRail: React.FC<SideRailProps> = ({
 
   const utilityItems = useMemo(() => {
     const items = [
+      {
+        to: '/reciters',
+        label: 'القُرّاء',
+        Icon: Headphones,
+        match: (path: string) => path.startsWith('/reciters'),
+      },
+      {
+        to: '/duas',
+        label: 'الأدعية',
+        Icon: HeartHandshake,
+        match: (path: string) => path.startsWith('/duas'),
+      },
       {
         to: '/tasbeeh',
         label: 'المسبحة',

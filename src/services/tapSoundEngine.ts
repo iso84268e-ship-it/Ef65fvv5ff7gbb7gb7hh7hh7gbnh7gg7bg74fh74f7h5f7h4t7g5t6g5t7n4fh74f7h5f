@@ -9,75 +9,105 @@ export interface TapSoundMeta {
 export const TAP_SOUND_PROFILES: TapSoundMeta[] = [
   {
     id: 'wood_bead',
-    label: 'خشب عود وزيتون',
-    description: 'نقرة خشبية دافئة طبيعية تحاكي حبات السبحة الحقيقية',
+    label: 'خشب العود والزيتون',
+    description: 'طقطقة خشبية دافئة طبيعية تشبه تصادم حبات السبحة الحقيقية',
   },
   {
     id: 'amber_bead',
-    label: 'سبحة كهرمان',
-    description: 'صوت ناعم لامع وخفيف بتردد عالٍ لطيف',
+    label: 'سبحة كهرمان ومسك',
+    description: 'نقرة صقيلة ناعمة بطابع الكهرمان الفاخر دون حدّة',
   },
   {
     id: 'water_drop',
-    label: 'قطرة ندى',
-    description: 'همسة مائية صافية تبعث على الهدوء والسكينة',
+    label: 'قطرة ندى هادئة',
+    description: 'نبضة مائية عميقة وناعمة تبعث على السكينة والهدوء',
   },
   {
     id: 'crystal_soft',
-    label: 'نغمة زجاجية ناعمة',
-    description: 'رنين خافت لطيف مناسب للتسبيح المتأني',
+    label: 'أزير النحاس الدافئ',
+    description: 'رنين خافت مستوحى من أوعية التأمل دون إزعاج أو طنين حاد',
   },
   {
     id: 'mechanical',
-    label: 'عدّاد ميكانيكي ناعم',
-    description: 'تكّة رقمية جافة دقيقة وسريعة الاستجابة',
+    label: 'خاتم التسبيح الناعم',
+    description: 'تكّة دقيقة مكتومة وخالية من الحدة تشبه خاتم التسبيح الحقيقي',
   },
   {
     id: 'soft_tap',
-    label: 'لمسة هادئة',
-    description: 'نبضة منخفضة مكتومة لا تزعج من حولك في المسجد',
+    label: 'همسة المسجد',
+    description: 'لمسة دافئة شبه صامتة مخصصة للأذكار في المساجد والمجالس',
   },
 ];
 
+/**
+ * Acoustic organic misbaha sound synthesizer:
+ * - Zero harsh square waves, zero piercing >2kHz whistles, zero retro bleeps.
+ * - Uses a master velvety low-pass filter, smoothed pink-brown noise bursts,
+ *   hollow wooden cavity body resonances, and subtle human strike micro-variations.
+ */
 class TapSoundEngine {
   private ctx: AudioContext | null = null;
-  private noiseBuffer: AudioBuffer | null = null;
+  private warmNoiseBuffer: AudioBuffer | null = null;
+  private masterFilter: BiquadFilterNode | null = null;
+  private masterGain: GainNode | null = null;
 
-  private ensureContext(): AudioContext | null {
+  private ensureContext(): { ctx: AudioContext; out: AudioNode } | null {
     if (typeof window === 'undefined') return null;
     try {
       const Ctx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!Ctx) return null;
+
       if (!this.ctx) {
         this.ctx = new Ctx();
+        // Velvety master low-pass prevents harsh high-frequency digital edges
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 1850;
+        lp.Q.value = 0.55;
+
+        const gain = this.ctx.createGain();
+        gain.gain.value = 0.85;
+
+        lp.connect(gain);
+        gain.connect(this.ctx.destination);
+        this.masterFilter = lp;
+        this.masterGain = gain;
       }
+
       if (this.ctx.state === 'suspended') {
         void this.ctx.resume().catch(() => {});
       }
-      return this.ctx;
+
+      return { ctx: this.ctx, out: this.masterFilter || this.ctx.destination };
     } catch {
       return null;
     }
   }
 
-  private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
-    if (this.noiseBuffer && this.noiseBuffer.sampleRate === ctx.sampleRate) {
-      return this.noiseBuffer;
+  private getWarmNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.warmNoiseBuffer && this.warmNoiseBuffer.sampleRate === ctx.sampleRate) {
+      return this.warmNoiseBuffer;
     }
-    const durationSec = 0.04;
+    const durationSec = 0.045;
     const size = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
     const buffer = ctx.createBuffer(1, size, ctx.sampleRate);
     const data = buffer.getChannelData(0);
-    // Slightly pink-tilted white noise for organic surface friction
-    let b0 = 0;
-    for (let i = 0; i < size; i++) {
+
+    // Smooth brown-pink noise for velvety wood/stone friction (never white hiss)
+    let last = 0;
+    let avg = 0;
+    for (let i = 0; i < size; i += 1) {
       const white = Math.random() * 2 - 1;
-      b0 = 0.55 * b0 + white * 0.45;
-      data[i] = b0;
+      last = (last + 0.09 * white) / 1.09;
+      avg = 0.68 * avg + 0.32 * last;
+      // Gentle Hanning-like onset fade prevents digital click pops
+      const env = i < 16 ? i / 16 : 1;
+      data[i] = avg * 4.2 * env;
     }
-    this.noiseBuffer = buffer;
+
+    this.warmNoiseBuffer = buffer;
     return buffer;
   }
 
@@ -87,132 +117,161 @@ class TapSoundEngine {
 
   public playTap(
     profile: TapSoundProfile = 'wood_bead',
-    volume = 0.7
+    volume = 0.72
   ): void {
-    const clampedVol = Math.max(0.05, Math.min(1, Number.isFinite(volume) ? volume : 0.7));
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-
+    const clampedVol = Math.max(0.05, Math.min(1, Number.isFinite(volume) ? volume : 0.72));
+    const audio = this.ensureContext();
+    if (!audio) return;
+    const { ctx, out } = audio;
     const now = ctx.currentTime;
+
+    if (this.masterGain) {
+      this.masterGain.gain.setValueAtTime(0.85, now);
+    }
 
     try {
       switch (profile) {
         case 'wood_bead':
-          this.synthWoodBead(ctx, now, clampedVol);
+          this.synthWoodBead(ctx, out, now, clampedVol);
           break;
         case 'amber_bead':
-          this.synthAmberBead(ctx, now, clampedVol);
+          this.synthAmberBead(ctx, out, now, clampedVol);
           break;
         case 'water_drop':
-          this.synthWaterDrop(ctx, now, clampedVol);
+          this.synthWaterDrop(ctx, out, now, clampedVol);
           break;
         case 'crystal_soft':
-          this.synthCrystalSoft(ctx, now, clampedVol);
+          this.synthWarmBowl(ctx, out, now, clampedVol);
           break;
         case 'mechanical':
-          this.synthMechanical(ctx, now, clampedVol);
+          this.synthPrayerRingClick(ctx, out, now, clampedVol);
           break;
         case 'soft_tap':
         default:
-          this.synthSoftTap(ctx, now, clampedVol);
+          this.synthMosqueWhisper(ctx, out, now, clampedVol);
           break;
       }
     } catch {
-      // Never throw on audio playback
+      // Never throw on Web Audio failures
     }
   }
 
   /**
-   * Authentic olive/ebony hardwood bead collision:
-   * - Broadband noise transient (14ms) bandpassed at 2.1–2.5kHz (Q=3.2)
-   * - Short wooden body resonance ping (~420Hz -> 240Hz)
-   * - Organic per-strike pitch variation
+   * Authentic olive/oud hardwood bead knock:
+   * - Hollow dual-formant cavity body (340Hz & 690Hz)
+   * - Warm woody surface friction tap (bandpassed brown-pink noise at 920Hz)
+   * - Whisper secondary graze 14ms later like a real sliding wooden bead
    */
-  private synthWoodBead(ctx: AudioContext, now: number, vol: number): void {
-    const noise = ctx.createBufferSource();
-    noise.buffer = this.getNoiseBuffer(ctx);
+  private synthWoodBead(ctx: AudioContext, out: AudioNode, now: number, vol: number): void {
+    const strike = (offset: number, amp: number, pitchShift: number) => {
+      const t = now + offset;
 
+      // Woody surface impulse
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.getWarmNoiseBuffer(ctx);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(this.jitter(920 * pitchShift, 0.08), t);
+      bp.Q.setValueAtTime(1.8, t);
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.0005, t);
+      nGain.gain.linearRampToValueAtTime(0.32 * amp * vol, t + 0.0025);
+      nGain.gain.exponentialRampToValueAtTime(0.0005, t + 0.028);
+      noise.connect(bp);
+      bp.connect(nGain);
+      nGain.connect(out);
+      noise.start(t);
+      noise.stop(t + 0.032);
+
+      // Warm hollow olive-wood body knock
+      const body = ctx.createOscillator();
+      const bGain = ctx.createGain();
+      body.type = 'sine';
+      body.frequency.setValueAtTime(this.jitter(365 * pitchShift, 0.06), t);
+      body.frequency.exponentialRampToValueAtTime(this.jitter(175 * pitchShift, 0.04), t + 0.034);
+      bGain.gain.setValueAtTime(0.0005, t);
+      bGain.gain.linearRampToValueAtTime(0.24 * amp * vol, t + 0.002);
+      bGain.gain.exponentialRampToValueAtTime(0.0005, t + 0.038);
+      body.connect(bGain);
+      bGain.connect(out);
+      body.start(t);
+      body.stop(t + 0.042);
+
+      // Subtle upper hardwood overtone
+      const over = ctx.createOscillator();
+      const oGain = ctx.createGain();
+      over.type = 'triangle';
+      over.frequency.setValueAtTime(this.jitter(710 * pitchShift, 0.06), t);
+      over.frequency.exponentialRampToValueAtTime(this.jitter(420 * pitchShift, 0.05), t + 0.018);
+      oGain.gain.setValueAtTime(0.0005, t);
+      oGain.gain.linearRampToValueAtTime(0.075 * amp * vol, t + 0.0015);
+      oGain.gain.exponentialRampToValueAtTime(0.0005, t + 0.022);
+      over.connect(oGain);
+      oGain.connect(out);
+      over.start(t);
+      over.stop(t + 0.025);
+    };
+
+    strike(0, 1, 1);
+    // Whisper-soft second bead settling touch
+    strike(0.015, 0.22, 1.12);
+  }
+
+  /** Smooth polished amber/resin bead clack — silky, rounded, never metallic */
+  private synthAmberBead(ctx: AudioContext, out: AudioNode, now: number, vol: number): void {
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getWarmNoiseBuffer(ctx);
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(this.jitter(2280, 0.11), now);
-    bp.Q.setValueAtTime(3.2, now);
+    bp.frequency.setValueAtTime(this.jitter(1320, 0.07), now);
+    bp.Q.setValueAtTime(2.4, now);
 
     const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.42 * vol, now);
-    nGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.026);
-
+    nGain.gain.setValueAtTime(0.0005, now);
+    nGain.gain.linearRampToValueAtTime(0.24 * vol, now + 0.002);
+    nGain.gain.exponentialRampToValueAtTime(0.0005, now + 0.022);
     noise.connect(bp);
     bp.connect(nGain);
-    nGain.connect(ctx.destination);
+    nGain.connect(out);
     noise.start(now);
-    noise.stop(now + 0.028);
+    noise.stop(now + 0.026);
 
-    // Subtle hardwood body knock
     const body = ctx.createOscillator();
     const bGain = ctx.createGain();
-    body.type = 'triangle';
-    body.frequency.setValueAtTime(this.jitter(440, 0.07), now);
-    body.frequency.exponentialRampToValueAtTime(this.jitter(210, 0.05), now + 0.022);
-    bGain.gain.setValueAtTime(0.14 * vol, now);
-    bGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.028);
+    body.type = 'sine';
+    body.frequency.setValueAtTime(this.jitter(640, 0.05), now);
+    body.frequency.exponentialRampToValueAtTime(this.jitter(390, 0.04), now + 0.028);
+    bGain.gain.setValueAtTime(0.0005, now);
+    bGain.gain.linearRampToValueAtTime(0.16 * vol, now + 0.0018);
+    bGain.gain.exponentialRampToValueAtTime(0.0005, now + 0.032);
     body.connect(bGain);
-    bGain.connect(ctx.destination);
+    bGain.connect(out);
     body.start(now);
-    body.stop(now + 0.03);
+    body.stop(now + 0.036);
   }
 
-  /** Glossy amber/stone bead clack: crisp higher formant + delicate tick */
-  private synthAmberBead(ctx: AudioContext, now: number, vol: number): void {
-    const noise = ctx.createBufferSource();
-    noise.buffer = this.getNoiseBuffer(ctx);
-
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(this.jitter(3150, 0.09), now);
-    bp.Q.setValueAtTime(4.8, now);
-
-    const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.32 * vol, now);
-    nGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.021);
-
-    noise.connect(bp);
-    bp.connect(nGain);
-    nGain.connect(ctx.destination);
-    noise.start(now);
-    noise.stop(now + 0.024);
-
-    const ping = ctx.createOscillator();
-    const pGain = ctx.createGain();
-    ping.type = 'sine';
-    ping.frequency.setValueAtTime(this.jitter(1120, 0.06), now);
-    ping.frequency.exponentialRampToValueAtTime(this.jitter(760, 0.05), now + 0.019);
-    pGain.gain.setValueAtTime(0.09 * vol, now);
-    pGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.022);
-    ping.connect(pGain);
-    pGain.connect(ctx.destination);
-    ping.start(now);
-    ping.stop(now + 0.024);
-  }
-
-  /** Gentle resonant water droplet */
-  private synthWaterDrop(ctx: AudioContext, now: number, vol: number): void {
+  /** Gentle warm water drop falling on still water (no retro chirp) */
+  private synthWaterDrop(ctx: AudioContext, out: AudioNode, now: number, vol: number): void {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(this.jitter(520, 0.06), now);
-    osc.frequency.exponentialRampToValueAtTime(this.jitter(1180, 0.07), now + 0.055);
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.11 * vol, now + 0.006);
-    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.075);
+    const startFreq = this.jitter(360, 0.05);
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(startFreq * 1.48, now + 0.048);
+
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.linearRampToValueAtTime(0.13 * vol, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.095);
+
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(now);
-    osc.stop(now + 0.08);
+    osc.stop(now + 0.1);
   }
 
-  /** Soft meditative crystal ping */
-  private synthCrystalSoft(ctx: AudioContext, now: number, vol: number): void {
-    const base = this.jitter(880, 0.02);
+  /** Warm muted bronze meditation bowl hum (low-registered, deeply calm) */
+  private synthWarmBowl(ctx: AudioContext, out: AudioNode, now: number, vol: number): void {
+    const base = this.jitter(432, 0.015);
     const osc1 = ctx.createOscillator();
     const osc2 = ctx.createOscillator();
     const g1 = ctx.createGain();
@@ -221,98 +280,98 @@ class TapSoundEngine {
     osc1.type = 'sine';
     osc1.frequency.setValueAtTime(base, now);
     osc2.type = 'sine';
-    osc2.frequency.setValueAtTime(base * 2, now);
+    osc2.frequency.setValueAtTime(base * 1.5, now); // warm fifth harmonic
 
-    g1.gain.setValueAtTime(0.001, now);
-    g1.gain.linearRampToValueAtTime(0.075 * vol, now + 0.004);
-    g1.gain.exponentialRampToValueAtTime(0.0006, now + 0.13);
+    g1.gain.setValueAtTime(0.0005, now);
+    g1.gain.linearRampToValueAtTime(0.085 * vol, now + 0.012);
+    g1.gain.exponentialRampToValueAtTime(0.0005, now + 0.24);
 
-    g2.gain.setValueAtTime(0.001, now);
-    g2.gain.linearRampToValueAtTime(0.022 * vol, now + 0.003);
-    g2.gain.exponentialRampToValueAtTime(0.0006, now + 0.07);
+    g2.gain.setValueAtTime(0.0005, now);
+    g2.gain.linearRampToValueAtTime(0.028 * vol, now + 0.01);
+    g2.gain.exponentialRampToValueAtTime(0.0005, now + 0.14);
 
     osc1.connect(g1);
-    g1.connect(ctx.destination);
+    g1.connect(out);
     osc2.connect(g2);
-    g2.connect(ctx.destination);
-
+    g2.connect(out);
     osc1.start(now);
     osc2.start(now);
-    osc1.stop(now + 0.14);
-    osc2.stop(now + 0.08);
+    osc1.stop(now + 0.26);
+    osc2.stop(now + 0.16);
   }
 
-  /** Dry tactile mechanical counter tick */
-  private synthMechanical(ctx: AudioContext, now: number, vol: number): void {
+  /** Crisp yet velvet-damped finger prayer-ring click (zero square wave!) */
+  private synthPrayerRingClick(ctx: AudioContext, out: AudioNode, now: number, vol: number): void {
     const noise = ctx.createBufferSource();
-    noise.buffer = this.getNoiseBuffer(ctx);
-
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'bandpass';
-    hp.frequency.setValueAtTime(this.jitter(3600, 0.04), now);
-    hp.Q.setValueAtTime(2.6, now);
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.38 * vol, now);
-    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.011);
-
-    noise.connect(hp);
-    hp.connect(gain);
-    gain.connect(ctx.destination);
+    noise.buffer = this.getWarmNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(this.jitter(1480, 0.04), now);
+    bp.Q.setValueAtTime(2.8, now);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.0005, now);
+    nGain.gain.linearRampToValueAtTime(0.28 * vol, now + 0.0015);
+    nGain.gain.exponentialRampToValueAtTime(0.0005, now + 0.016);
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(out);
     noise.start(now);
-    noise.stop(now + 0.014);
+    noise.stop(now + 0.02);
 
     const thud = ctx.createOscillator();
     const tGain = ctx.createGain();
-    thud.type = 'square';
-    thud.frequency.setValueAtTime(1400, now);
-    thud.frequency.exponentialRampToValueAtTime(320, now + 0.009);
-    tGain.gain.setValueAtTime(0.04 * vol, now);
-    tGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.01);
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(this.jitter(295, 0.04), now);
+    thud.frequency.exponentialRampToValueAtTime(118, now + 0.015);
+    tGain.gain.setValueAtTime(0.0005, now);
+    tGain.gain.linearRampToValueAtTime(0.18 * vol, now + 0.0015);
+    tGain.gain.exponentialRampToValueAtTime(0.0005, now + 0.018);
     thud.connect(tGain);
-    tGain.connect(ctx.destination);
+    tGain.connect(out);
     thud.start(now);
-    thud.stop(now + 0.012);
+    thud.stop(now + 0.022);
   }
 
-  /** Ultra-gentle pillowy pulse suitable for quiet spaces */
-  private synthSoftTap(ctx: AudioContext, now: number, vol: number): void {
+  /** Mosque-safe barely audible velvet pulse */
+  private synthMosqueWhisper(ctx: AudioContext, out: AudioNode, now: number, vol: number): void {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(this.jitter(275, 0.04), now);
-    osc.frequency.exponentialRampToValueAtTime(82, now + 0.024);
-    gain.gain.setValueAtTime(0.08 * vol, now);
-    gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.028);
+    osc.frequency.setValueAtTime(this.jitter(210, 0.04), now);
+    osc.frequency.exponentialRampToValueAtTime(92, now + 0.032);
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.linearRampToValueAtTime(0.11 * vol, now + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.036);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(now);
-    osc.stop(now + 0.032);
+    osc.stop(now + 0.04);
   }
 
-  /** Warm serene 3-note chime played when completing a round or dhikr */
-  public playMilestoneChime(volume = 0.7): void {
-    const clampedVol = Math.max(0.05, Math.min(1, Number.isFinite(volume) ? volume : 0.7));
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-
+  /** Serene warm wooden double-knock + subtle low resonant chord on finishing 33/100 */
+  public playMilestoneChime(volume = 0.72): void {
+    const clampedVol = Math.max(0.05, Math.min(1, Number.isFinite(volume) ? volume : 0.72));
+    const audio = this.ensureContext();
+    if (!audio) return;
+    const { ctx, out } = audio;
     const now = ctx.currentTime;
-    const notes = [440, 554.37, 659.25]; // warm serene A major triad
 
     try {
-      notes.forEach((freq, idx) => {
-        const start = now + idx * 0.075;
+      // Soft harmonic pair (warm D4 -> F#4 -> A4 -> D5 gentle cascade)
+      const freqs = [293.66, 369.99, 440];
+      freqs.forEach((freq, idx) => {
+        const start = now + idx * 0.095;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, start);
-        gain.gain.setValueAtTime(0.0008, start);
-        gain.gain.linearRampToValueAtTime(0.065 * clampedVol, start + 0.025);
-        gain.gain.exponentialRampToValueAtTime(0.0006, start + 0.52);
+        gain.gain.setValueAtTime(0.0005, start);
+        gain.gain.linearRampToValueAtTime(0.08 * clampedVol, start + 0.035);
+        gain.gain.exponentialRampToValueAtTime(0.0005, start + 0.68);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(out);
         osc.start(start);
-        osc.stop(start + 0.55);
+        osc.stop(start + 0.72);
       });
     } catch {
       // ignore

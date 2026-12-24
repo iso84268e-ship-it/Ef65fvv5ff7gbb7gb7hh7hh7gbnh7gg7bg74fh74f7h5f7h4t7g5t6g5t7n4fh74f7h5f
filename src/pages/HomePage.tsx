@@ -8,6 +8,7 @@ import {
   Film,
   HardDrive,
   Headphones,
+  HeartHandshake,
   Navigation,
   Pause,
   Play,
@@ -289,7 +290,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       </Link>
 
       {/* Primary Destinations Grid */}
-      <section aria-label="الأقسام الرئيسية" className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <section aria-label="الأقسام الرئيسية" className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         <Link
           to="/quran"
           className="group min-h-[88px] p-4 rounded-md bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--primary)] flex flex-col justify-between gap-2 text-start transition-colors duration-150"
@@ -300,6 +301,19 @@ export const HomePage: React.FC<HomePageProps> = ({
           <div className="min-w-0">
             <span className="block text-sm font-semibold text-[var(--ink)] truncate">المصحف</span>
             <span className="block text-xs text-[var(--ink-2)] truncate">١١٤ سورة دون نت</span>
+          </div>
+        </Link>
+
+        <Link
+          to="/reciters"
+          className="group min-h-[88px] p-4 rounded-md bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--primary)] flex flex-col justify-between gap-2 text-start transition-colors duration-150"
+        >
+          <span className="w-9 h-9 rounded-sm bg-[var(--primary-tint)] text-[var(--primary)] flex items-center justify-center">
+            <Headphones className="w-4 h-4" />
+          </span>
+          <div className="min-w-0">
+            <span className="block text-sm font-semibold text-[var(--ink)] truncate">القُرّاء</span>
+            <span className="block text-xs text-[var(--ink-2)] truncate">بث مباشر بجميع المصاحف</span>
           </div>
         </Link>
 
@@ -326,6 +340,19 @@ export const HomePage: React.FC<HomePageProps> = ({
           <div className="min-w-0">
             <span className="block text-sm font-semibold text-[var(--ink)] truncate">الأذكار</span>
             <span className="block text-xs text-[var(--ink-2)] truncate">حصن المسلم كاملًا</span>
+          </div>
+        </Link>
+
+        <Link
+          to="/duas"
+          className="group min-h-[88px] p-4 rounded-md bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--gold)] flex flex-col justify-between gap-2 text-start transition-colors duration-150"
+        >
+          <span className="w-9 h-9 rounded-sm bg-[var(--surface-2)] text-[var(--gold)] flex items-center justify-center">
+            <HeartHandshake className="w-4 h-4" />
+          </span>
+          <div className="min-w-0">
+            <span className="block text-sm font-semibold text-[var(--ink)] truncate">الأدعية</span>
+            <span className="block text-xs text-[var(--ink-2)] truncate">قرآنية ونبوية مأثورة</span>
           </div>
         </Link>
 
