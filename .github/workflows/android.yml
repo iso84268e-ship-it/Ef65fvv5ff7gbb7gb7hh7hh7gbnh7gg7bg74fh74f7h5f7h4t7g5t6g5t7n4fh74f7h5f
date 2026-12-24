@@ -10,11 +10,11 @@ jobs:
   android:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -169,18 +169,18 @@ jobs:
             echo "- **APK Download:** Contains only \`FareedHusseinQuran.apk\`"
             ls -lh artifacts/apk/ | tail -n +2 | sed 's/^/  - /'
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: android-apk
           path: artifacts/apk/FareedHusseinQuran.apk
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: hashFiles('artifacts/aab/*.aab') != ''
         with:
           name: android-aab-store
           path: artifacts/aab/FareedHusseinQuran.aab
           if-no-files-found: warn
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: android-ota-pack
           path: artifacts/ota/*

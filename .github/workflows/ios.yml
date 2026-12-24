@@ -10,8 +10,8 @@ jobs:
   ios:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - name: Install dependencies
@@ -67,7 +67,7 @@ jobs:
             exit 1
           fi
           (cd build && zip -ry FareedHusseinQuran.ipa Payload)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ios-ipa
           path: ios/App/build/FareedHusseinQuran.ipa

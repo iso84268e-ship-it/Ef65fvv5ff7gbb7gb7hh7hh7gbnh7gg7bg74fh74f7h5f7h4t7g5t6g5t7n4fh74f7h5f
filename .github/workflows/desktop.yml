@@ -35,8 +35,8 @@ jobs:
         run: |
           git config --system core.longpaths true
           try { Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name "LongPathsEnabled" -Value 1 -Type DWord -Force } catch { Write-Warning $_ }
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - name: Install Linux Tauri system dependencies
@@ -104,7 +104,7 @@ jobs:
             cp "$SRC" bundle-out/FareedHusseinQuran.AppImage
           fi
           ls -lh bundle-out/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact_name }}
           path: bundle-out/*
