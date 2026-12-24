@@ -100,7 +100,7 @@ public class AdhanPlaybackService extends Service {
         }
 
         acquireWakeLock();
-        startLocalAudio(resName, isAzkar);
+        startLocalAudio(resName, false);
         return START_NOT_STICKY;
     }
 
